@@ -8,7 +8,6 @@ status=0
 
 packet_sources=(
   rust-packet-ffi/src/lib.rs
-  zig-packet-ffi/src/lib.zig
   perf.packet_engine.h
 )
 
@@ -24,8 +23,6 @@ adapter_hits="$(
   rg -n '\b(socket|sendmsg|recvmsg|sendmmsg|recvmmsg|sendto|recvfrom)[[:space:]]*\(' perf*.h perf.cpp \
     | grep -v '^perf.networking.h:' \
     | grep -v '^perf.tcp.h:' \
-    | grep -v '^perf.mvfst.h:[0-9]\+:.*\brecvmsg[[:space:]]*(' \
-    | grep -v '^perf.mvfst.h:[0-9]\+:.*\brecvmmsg[[:space:]]*(' \
     || true
 )"
 if [[ -n "$adapter_hits" ]]; then

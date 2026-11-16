@@ -1,74 +1,70 @@
 # AGENTS.md
 
-Repository instructions for quicperf. `docs/methodology.md` is the benchmark
-contract; change established methodology only with explicit user authorization.
+Repository instructions for mpquicperf, a fork of `victorstewart/quicperf` that
+is being turned into a benchmark of multipath QUIC (RFC 10069). The plan is
+`docs/multipath-fork-plan.md`; per-library multipath support is in
+`docs/multipath-support.md`. `docs/methodology.md` is the benchmark contract;
+change established methodology only with explicit user authorization.
 
 ## Working rules
 
 - Work on `main` unless the user names another branch or worktree. Start with
   `git status --short --branch` and preserve unrelated changes.
+- Work in small steps. Before each commit, review the change with the
+  `huitema-style` checklist, report the findings, and wait for the user's
+  approval. Commit messages are one plain sentence, with no body and no
+  trailer. Do not push unless asked.
 - Before a fresh run, recheck current profiles, pins, scripts, host state, and
   identities. Never act from an old status summary.
 - Prefer the smallest root-cause change and delete obsolete machinery. Keep
   shared modules free of consumer policy and composition roots limited to
   wiring and lifecycle.
-- Preserve user-owned dirt and every journal. Never mutate an earlier result to
-  fit a later methodology.
+- Never mutate an earlier result to fit a later methodology.
 - Reuse a build directory only after its source path, compiler, dependency and
   generated graphs, and configuration still match.
 - Evaluate eBPF for Linux observability only when its measured benefit justifies
   privilege, verifier, portability, lifecycle, and attack-surface costs; retain
   a simpler fallback where required.
 
+## Scope
+
+Only QUIC implementations that support multipath at their pinned version stay
+in the tree: `picoperf` (picoquic), `noqperf` (noq), `xquicperf` (XQUIC) and
+`tquicperf` (TQUIC). They implement different multipath drafts (see
+`docs/multipath-support.md`), so name the implementation and its draft on every
+result; never present one as a ranking of RFC 10069 implementations. `tcpperf`
+is a TCP+TLS sidecar and stays out of QUIC tables unless explicitly requested.
+
+Single-path scenarios remain as the baseline for multipath numbers. A multipath
+result is compared with the same library running single-path on each of its
+paths alone. Adding a library requires multipath support verified at its
+pinned version and recorded in `docs/multipath-support.md`.
+
 ## Dependencies and forks
 
 Refresh dependencies or forks only when the task explicitly requests an
 upgrade; a request for fresh results alone does not authorize refresh. Inventory
-`depofiles/*.DepoFile`, `rust-packet-ffi/Cargo.{toml,lock}`,
-`zig-packet-ffi/build.zig.zon`, and `CMakeLists.txt`. For native sources, compare
-pins with upstream via `git ls-remote` or release archives, then update `VERSION`,
-`SOURCE`, dependent `DEPENDS VERSION` fields, and compatibility patches together.
+`depofiles/*.DepoFile`, `rust-packet-ffi/Cargo.{toml,lock}`, and
+`CMakeLists.txt`. For native sources, compare pins with upstream via
+`git ls-remote` or release archives, then update `VERSION`, `SOURCE`, dependent
+`DEPENDS VERSION` fields, and compatibility patches together. A compatibility
+patch or build-flag change in a DepoFile also bumps its `VERSION`.
+`CMakeLists.txt` hardcodes the picoquic pin in an include path, so a picoquic
+bump changes it too.
 
-Before changing local pins, refresh these maintained branches against upstream:
-`victorstewart/{quinn,noq,neqo,s2n-quic}:quicperf-c-abi`. For `endel/quic-zig`,
-use `main` while it retains quicperf's Ed25519 TLS and correctness fixes; create
-a fork branch only for a new quicperf-only change. Keep required third-party
-patches in Depofiles and apply them at build time; never push them upstream
-without separate authorization. Verify each refreshed C ABI or source package
-through quicperf, not only its upstream build.
-
-## Publication product
-
-The sole publication profile is `profiles/v2.3/publication.json`. Its primary
-estimand is fixed-treatment server performance across 12 frozen servers and 15
-frozen scenarios, with one common C++ `iouring` backend, one isolated server
-core, four isolated client cores, exactly 16 active connections, an equal
-`ngtcp2perf`/`picoperf` reference-client mixture, two independently started
-sessions yielding 24 raw rows and 12 paired superblocks, and exact 4,096
-common-sign max-absolute-t inference.
-
-Capacity, memory, tail, symmetric, all-confirmatory, syscall treatment, scout,
-adaptive selection, legacy translation, unqualified-host diagnostic fallback, and
-outcome-dependent rescheduling are not publication paths. `tools/run-benchmarks.sh`
-and syscall are developer diagnostics only; diagnostic or scout samples never
-enter publication statistics, rankings, or tables.
-
-`tools/quicperfctl` is the only publication coordinator, and its SQLite journal
-is authoritative. A resume requires identical immutable source, binary, build,
-host-policy, spec, schedule, and analysis identities. Logs and exports are never
-state or sample inputs.
-
-Primary QUIC binaries are `ngtcp2perf`, `lsperf`, `tquicperf`, `quicheperf`,
-`picoperf`, `xquicperf`, `quinnperf`, `s2nperf`, `neqoperf`, `noqperf`,
-`quiczigperf`, and `mvfstperf`. `tcpperf` is a TCP+TLS sidecar and stays out of
-QUIC tables unless explicitly requested. Use concrete implementation labels,
-not `Primary QUIC row`.
+noq is built from `victorstewart/noq:quicperf-c-abi`; refresh that branch
+against upstream before changing its pin. Keep required third-party patches in
+DepoFiles and apply them at build time; never push them upstream without
+separate authorization. Verify each refreshed C ABI or source package through
+this repository, not only its upstream build.
 
 ## Fairness and validity
 
 - C++ owns measured UDP socket creation, receive/send, batching, backend
-  selection, loss, clocks, timeout scheduling, and the event loop. Rust, Zig,
-  mvfst, and native adapters use equivalent shared-I/O boundaries.
+  selection, loss, clocks, timeout scheduling, and the event loop. The Rust
+  packet engine and native adapters use the shared I/O boundary;
+  `tools/audit-cpp-io-boundary.sh` enforces it in the build and may not be
+  bypassed.
 - GSO/GRO is the `iouring` default. DATAGRAM rows require batch-equivalent loops
   and agreement in sent, received, unreturned/lost, delivery ratio, UDP packet,
   send-batch, receive-poll, and DATAGRAM-per-packet accounting. Fix accounting,
@@ -78,40 +74,40 @@ not `Primary QUIC row`.
   placeholder `idle_connections` row. `picoperf`'s default BBR means picoquic's
   current `bbr` algorithm string.
 - Endpoint workload windows, reset, negotiated settings, terminal events,
-  cleanup, thermal ceiling, zero throttling, host policy, isolation, and
-  identity gates fail closed.
+  cleanup, host policy, isolation, and identity gates fail closed. A multipath
+  row must also prove that multipath was negotiated and that every path it
+  claims carried data.
 - Unsupported rows indicate an adapter-contract gap unless upstream/local API
-  evidence proves a library limitation. Name the primary estimand on every
+  evidence proves a library limitation. Name the measured quantity on every
   result; never imply generic, client-invariant, or global ranking semantics.
 
 ## Network and artifacts
 
-Loopback is the only V2.3 publication path. Separately authorized non-loopback
-diagnostics require root or `CAP_NET_ADMIN`, `ip netns`, and `tc`; validate the
-path and idle host before interpreting them. Keep raw traces in ignored `.data/`;
-only compact generated profile packs belong in `profiles/network/*.json`.
+Loopback measures per-path CPU overhead only. Aggregation, scheduling, and
+failover need two or more shaped paths in network namespaces, which require
+root or `CAP_NET_ADMIN`, `ip netns`, and `tc`; validate each path and the idle
+host before interpreting results. Keep raw traces in ignored `.data/`; only
+compact generated profile packs belong in `profiles/network/*.json`.
 
-Only the deterministic V2.3 publisher may populate `docs/results/v2/<id>/`, and
-only from an immutable `publication_qualified` campaign. Public docs link
-committed immutable compact artifacts, never `.run/`. Do not commit journals,
-samples, raw health streams, events, logs, build products, `.run`, `.data`,
-`.tasks`, or large evidence; put full evidence in checksummed release assets.
+Public docs link committed compact artifacts, never `.run/`. Do not commit
+journals, samples, raw health streams, events, logs, build products, `.run`,
+`.data`, `.tasks`, or large evidence; put full evidence in checksummed release
+assets.
 
 Keep one canonical public results page unless asked otherwise. Use full words,
 readable scenario tables, correct metric direction, and no mostly-empty `n/a`
-tables. Show simultaneous intervals/classifications, variance misses, and
-client/session sensitivity; mark unsupported or nonpublishable rows explicitly
-and place unsupported rows after measured rows. Never invent a global
-leaderboard. Retract or quarantine implausible tables when fairness is challenged
-or audit evidence is incomplete.
+tables. Show intervals, variance misses, and path-profile sensitivity; mark
+unsupported or nonpublishable rows explicitly and place unsupported rows after
+measured rows. Never invent a global leaderboard. Retract or quarantine
+implausible tables when fairness is challenged or audit evidence is incomplete.
 
 ## Verification and evidence
 
-Run checks proportionate to the task. Broad release builds, test suites, and
-mechanism/high-value/TLS smoke audits are required only for release/publication
-readiness or changes whose scope reaches them; focused `BUILD_*` toggles are for
-diagnosis or narrow dependency proofs. The C++ I/O-boundary audit remains in the
-build graph and may not be bypassed.
+Run checks proportionate to the task: the build (which runs the I/O-boundary
+audit), `python3 -m unittest discover -s tests`, and a loopback smoke row for
+each binary a change can affect. Broader smoke and TLS audits
+(`tools/run-*-smoke.sh`, `tools/run-tls-verify-audit.sh`) are for changes whose
+scope reaches them.
 
 Performance changes require representative before/after evidence. Library work
 requires profiles of library source, not only adapters. Every picoquic source
@@ -120,6 +116,4 @@ p50 delta, and accept/reject decision; if profiles are diffuse, examine stream
 lifecycle, receive scheduling, packetization, and allocation.
 
 Unavailable physical gates are `NOT_RUN`, never passed. Continue deterministic
-implementation work when possible. Never claim an unobserved check passed or use
-`publication_qualified` until every deterministic and physical gate passes for
-the exact identity.
+implementation work when possible. Never claim an unobserved check passed.

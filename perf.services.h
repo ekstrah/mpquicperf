@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 #include <byteswap.h>
 
@@ -117,27 +118,9 @@ public:
   }
 };
 
-#ifdef LSPERF
-#include "perf.networking.h"
-#include "perf.tls.h"
-#include "perf.lsquic.h"
-#endif
-
 #ifdef PICOPERF
 #include "perf.networking.h"
 #include "perf.picoquic.h"
-#endif
-
-#ifdef QUICHEPERF
-#include "perf.networking.h"
-#include "perf.tls.h"
-#include "perf.quiche.h"
-#endif
-
-#ifdef NGTCP2PERF
-#include "perf.networking.h"
-#include "perf.tls.h"
-#include "perf.ngtcp2.h"
 #endif
 
 #ifdef TCPPERF
@@ -155,38 +138,16 @@ public:
 #include "perf.xquic.h"
 #endif
 
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF) || defined(QUICZIGPERF)
+#ifdef NOQPERF
 #include "perf.networking.h"
 #include "perf.packet_engine.h"
 #endif
 
-#ifdef MVFSTPERF
-#include "perf.networking.h"
-#include "perf.mvfst.h"
-#endif
-
-template <Mode mode>
-static void globalSetup(void)
-{
-#ifdef LSPERF
-  Lsquic<mode>::globalSetup();
-#endif
-}
-
 template <Mode mode>
 static QuicLibrary<mode> *libraryForChoice(void)
 {
-#ifdef LSPERF
-  return new Lsquic<mode>();
-#endif
 #ifdef PICOPERF
   return new Picoquic<mode>();
-#endif
-#ifdef QUICHEPERF
-  return new Quiche<mode>();
-#endif
-#ifdef NGTCP2PERF
-  return new Ngtcp2<mode>();
 #endif
 #ifdef TCPPERF
   return new TCPTLS<mode>();
@@ -197,22 +158,7 @@ static QuicLibrary<mode> *libraryForChoice(void)
 #ifdef XQUICPERF
   return new Xquic<mode>();
 #endif
-#ifdef QUINNPERF
-  return new Quinn<mode>();
-#endif
 #ifdef NOQPERF
   return new Noq<mode>();
-#endif
-#ifdef NEQOPERF
-  return new Neqo<mode>();
-#endif
-#ifdef S2NPERF
-  return new S2n<mode>();
-#endif
-#ifdef QUICZIGPERF
-  return new QuicZig<mode>();
-#endif
-#ifdef MVFSTPERF
-  return new Mvfst<mode>();
 #endif
 }

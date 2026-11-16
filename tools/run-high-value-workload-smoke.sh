@@ -5,7 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bin_dir="${QUICPERF_BIN_DIR:-$root/build/bin}"
 out_dir="${QUICPERF_HIGH_VALUE_SMOKE_OUT_DIR:-$root/.run/high-value-smoke-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 
-primary_binaries="${QUICPERF_HIGH_VALUE_SMOKE_BINARIES:-ngtcp2perf lsperf tquicperf quicheperf picoperf xquicperf quinnperf s2nperf neqoperf noqperf quiczigperf mvfstperf}"
+primary_binaries="${QUICPERF_HIGH_VALUE_SMOKE_BINARIES:-tquicperf picoperf xquicperf noqperf}"
 capability_scenarios="${QUICPERF_HIGH_VALUE_CAPABILITY_SCENARIOS:-resumed_connect zero_rtt_reqresp datagram}"
 networks="${QUICPERF_HIGH_VALUE_SMOKE_NETWORKS:-syscall iouring}"
 path_profiles="${QUICPERF_HIGH_VALUE_SMOKE_PATH_PROFILES:-${QUICPERF_PATH_PROFILES:-${QUICPERF_PATH_PROFILE:-loopback}}}"
@@ -100,16 +100,8 @@ for marker in ("status=client_failed", "status=server_failed", "status=thread_ch
         bad_markers.append(marker)
 
 datagram_must_pass = {
-    "lsperf",
-    "mvfstperf",
-    "neqoperf",
-    "ngtcp2perf",
     "noqperf",
     "picoperf",
-    "quicheperf",
-    "quiczigperf",
-    "quinnperf",
-    "s2nperf",
     "xquicperf",
 }
 missing = []

@@ -5,17 +5,9 @@
 .experiments/
 build*/
 rust-packet-ffi/target/
-zig-packet-ffi/.zig-cache/
-zig-packet-ffi/zig-cache/
-zig-packet-ffi/zig-global-cache/
-zig-packet-ffi/zig-out/
-zig-packet-ffi/zig-pkg/
 *.log
 profiles/network/*.lock
 profiles/network/*.tmp.*
 __pycache__/
 picoperf
-lsperf
-quicheperf
-ngtcp2perf
 tcpperf

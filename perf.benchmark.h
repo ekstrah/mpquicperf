@@ -243,7 +243,7 @@ static inline bool benchmarkScenarioCloseCleanupProfileSupported(void)
 
 constexpr static bool benchmarkScenarioDatagramSupportedByAdapter(void)
 {
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF) || defined(QUICZIGPERF) || defined(QUICHEPERF) || defined(PICOPERF) || defined(LSPERF) || defined(TQUICPERF) || defined(XQUICPERF) || defined(NGTCP2PERF) || defined(MVFSTPERF)
+#if defined(NOQPERF) || defined(PICOPERF) || defined(TQUICPERF) || defined(XQUICPERF)
   return true;
 #else
   return false;
@@ -273,7 +273,7 @@ static inline bool benchmarkScenarioSupportedByAdapter(BenchmarkScenario scenari
   {
     return benchmarkScenarioCloseCleanupProfileSupported();
   }
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF) || defined(QUICZIGPERF) || defined(LSPERF) || defined(QUICHEPERF) || defined(TQUICPERF) || defined(XQUICPERF) || defined(NGTCP2PERF) || defined(PICOPERF) || defined(MVFSTPERF)
+#if defined(NOQPERF) || defined(TQUICPERF) || defined(XQUICPERF) || defined(PICOPERF)
   if (benchmarkScenarioIsGenericStreamWorkload(scenario))
   {
     return true;
@@ -495,7 +495,7 @@ static inline bool benchmarkCongestionProfileIsAggressive(void)
 
 static inline uint32_t benchmarkAdapterInitialCwndPackets(void)
 {
-#if defined(TQUICPERF) || defined(XQUICPERF) || defined(MVFSTPERF)
+#if defined(TQUICPERF) || defined(XQUICPERF)
   return benchmarkCongestionProfileIsAggressive() ? benchmarkAggressiveInitialCwndPackets : 0;
 #else
   return 0;

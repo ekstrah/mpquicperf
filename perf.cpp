@@ -48,17 +48,8 @@ constexpr static uint64_t defaultTestBytes = _1GB;
 
 static const char *benchmarkLibrary(void)
 {
-#ifdef LSPERF
-  return "lsquic";
-#endif
 #ifdef PICOPERF
   return "picoquic";
-#endif
-#ifdef QUICHEPERF
-  return "quiche";
-#endif
-#ifdef NGTCP2PERF
-  return "ngtcp2";
 #endif
 #ifdef TCPPERF
   return "tcp_tls";
@@ -69,23 +60,8 @@ static const char *benchmarkLibrary(void)
 #ifdef XQUICPERF
   return "xquic";
 #endif
-#ifdef QUINNPERF
-  return "quinn";
-#endif
 #ifdef NOQPERF
   return "noq";
-#endif
-#ifdef NEQOPERF
-  return "neqo";
-#endif
-#ifdef S2NPERF
-  return "s2n_quic";
-#endif
-#ifdef QUICZIGPERF
-  return "quic_zig";
-#endif
-#ifdef MVFSTPERF
-  return "mvfst";
 #endif
 }
 
@@ -104,26 +80,8 @@ static const char *benchmarkAdapterFeatures(void)
 #ifndef PICOPERF
   static thread_local char features[512];
 #endif
-#ifdef LSPERF
-  snprintf(features, sizeof(features),
-           "cc=%s|pacing=on|spin=on|ql_bits=2|ecn=off|pmtud=off|send_batch=50|udp_gso=%s|udp_gro=%s",
-           benchmarkCongestionControllerLabel(), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
 #ifdef PICOPERF
   return benchmarkPicoquicAdapterFeatures();
-#endif
-#ifdef QUICHEPERF
-  snprintf(features, sizeof(features),
-           "cc=%s|migration=off|pmtud=off|max_windows=profile|udp_gso=%s|udp_gro=%s",
-           benchmarkCongestionControllerLabel("bbr2_gcongestion"), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
-#ifdef NGTCP2PERF
-  snprintf(features, sizeof(features),
-           "cc=%s|udp_payload_shaping=off|pmtud=off|max_tx_payload=1452|udp_gso=%s|udp_gro=%s",
-           benchmarkCongestionControllerLabel(), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
 #endif
 #ifdef TCPPERF
   snprintf(features, sizeof(features),
@@ -146,40 +104,10 @@ static const char *benchmarkAdapterFeatures(void)
            benchmarkCommonUdpGroFeature());
   return features;
 #endif
-#ifdef QUINNPERF
-  snprintf(features, sizeof(features),
-           "cc=%s|sans_io=quinn-proto|cpp_networkhub=on|udp_gso=%s|udp_gro=%s|runtime=none",
-           benchmarkCongestionControllerLabel(), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
 #ifdef NOQPERF
   snprintf(features, sizeof(features),
            "cc=%s|sans_io=noq-proto|cpp_networkhub=on|udp_gso=%s|udp_gro=%s|runtime=none",
            benchmarkCongestionControllerLabel("bbr3"), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
-#ifdef NEQOPERF
-  snprintf(features, sizeof(features),
-           "cc=cubic|sans_io=neqo-transport|cpp_networkhub=on|runtime=none|tls_verify=config_chain_preflight|udp_gso=%s|udp_gro=%s",
-           benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
-#ifdef S2NPERF
-  snprintf(features, sizeof(features),
-           "cc=%s|manual_endpoint=s2n-quic|cpp_networkhub=on|udp_gso=%s|udp_gro=%s|runtime=none",
-           benchmarkCongestionControllerLabel(), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
-#ifdef QUICZIGPERF
-  snprintf(features, sizeof(features),
-           "cc=cubic|bbr=unsupported|packet_api=quic-zig-connection|cpp_networkhub=on|udp_gso=%s|udp_gro=%s|runtime=none|pmtud=off|pacing=library_default|send_backpressure=stream_window|flow_window=profile_request|server_send_rr=on",
-           benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
-  return features;
-#endif
-#ifdef MVFSTPERF
-  snprintf(features, sizeof(features),
-           "cc=%s|cpp_networkhub=on|socket=quic_async_udp_adapter|folly_eventbase=manual|udp_gso=%s|udp_gro=%s|runtime=none|pmtud=off|pacing=on",
-           benchmarkCongestionControllerLabel(), benchmarkCommonUdpGsoFeature(), benchmarkCommonUdpGroFeature());
   return features;
 #endif
 }
@@ -812,7 +740,6 @@ int main(int argc, char *argv[])
     installNoNewThreadGuard();
     verifyThreadCount(argv[1], "entry", 1);
 
-    globalSetup<Mode::server>();
     benchmarkResetDatagramClientCounters();
     benchmarkResetUdpCounters();
 
@@ -1279,7 +1206,6 @@ int main(int argc, char *argv[])
       std::this_thread::yield();
     }
     installNoNewThreadGuard();
-    globalSetup<Mode::client>();
     benchmarkResetDatagramClientCounters();
     benchmarkResetUdpCounters();
     benchmarkResetResumptionCounters();

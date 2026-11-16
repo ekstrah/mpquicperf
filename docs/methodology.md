@@ -1,14 +1,13 @@
 # Benchmark Methodology
 
-This document is the benchmark contract. `README.md` is the entry point;
-`docs/latest-results.md` is the current result index.
+This document is the benchmark contract. `README.md` is the entry point.
 
 ## Implementations
 
-Benchmarked QUIC binaries:
+Benchmarked QUIC binaries, each implementing a multipath draft (see
+`docs/multipath-support.md`):
 
-`ngtcp2perf`, `lsperf`, `tquicperf`, `quicheperf`, `picoperf`, `xquicperf`,
-`quinnperf`, `s2nperf`, `neqoperf`, `noqperf`, `quiczigperf`, `mvfstperf`.
+`picoperf`, `noqperf`, `xquicperf`, `tquicperf`.
 
 ## Workloads
 

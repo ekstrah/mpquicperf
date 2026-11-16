@@ -6,8 +6,8 @@ bin_dir="${QUICPERF_BIN_DIR:-$root/build/bin}"
 out_root="${QUICPERF_TLS_AUDIT_OUT_DIR:-$root/.run/tls-verify-audit-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 network="${QUICPERF_TLS_AUDIT_NETWORK:-syscall}"
 scenario="${QUICPERF_TLS_AUDIT_SCENARIO:-connect}"
-all_binaries="${QUICPERF_TLS_AUDIT_BINARIES-ngtcp2perf lsperf tquicperf quicheperf picoperf xquicperf quinnperf s2nperf neqoperf noqperf quiczigperf mvfstperf tcpperf}"
-negative_binaries="${QUICPERF_TLS_AUDIT_NEGATIVE_BINARIES-quinnperf s2nperf neqoperf noqperf quiczigperf mvfstperf}"
+all_binaries="${QUICPERF_TLS_AUDIT_BINARIES-tquicperf picoperf xquicperf noqperf tcpperf}"
+negative_binaries="${QUICPERF_TLS_AUDIT_NEGATIVE_BINARIES-noqperf}"
 
 mkdir -p "$out_root"
 

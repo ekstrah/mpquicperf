@@ -1,14 +1,23 @@
-# quicperf
+# mpquicperf
 
-`quicperf` is a Linux loopback benchmark harness for comparing QUIC server
-implementations under shared application workloads, shared TLS material, shared
-socket backends, and a shared saturation policy.
+`mpquicperf` is a fork of
+[victorstewart/quicperf](https://github.com/victorstewart/quicperf) that is being
+turned into a benchmark of multipath QUIC
+([RFC 10069](https://www.rfc-editor.org/rfc/rfc10069)). It keeps quicperf's
+shared workloads, TLS material and C++ UDP I/O layer, and will compare only the
+QUIC implementations that support multipath.
 
-It is for implementers and performance engineers who need like-for-like QUIC
-measurements without each stack bringing its own benchmark loop.
+**Status: work in progress.** No multipath scenario exists yet. The rest of this
+page still describes the single-path harness inherited from quicperf.
+
+- Plan: [docs/multipath-fork-plan.md](docs/multipath-fork-plan.md)
+- Multipath support per library: [docs/multipath-support.md](docs/multipath-support.md)
+
+Inherited from quicperf: a Linux loopback benchmark harness for comparing QUIC
+server implementations under shared application workloads, shared TLS material,
+shared socket backends, and a shared saturation policy.
 
 - Methodology: [docs/methodology.md](docs/methodology.md)
-- Current results: [docs/latest-results.md](docs/latest-results.md)
 
 ## Scenarios
 
@@ -36,35 +45,32 @@ of running a different workload under the requested label.
 
 ## Implementations
 
-| Binary | Stack | Notes |
-|---|---|---|
-| `ngtcp2perf` | ngtcp2 | Native adapter |
-| `lsperf` | LSQUIC | Native adapter |
-| `tquicperf` | TQUIC | Native adapter |
-| `quicheperf` | quiche | Native adapter |
-| `picoperf` | picoquic | Native adapter |
-| `xquicperf` | XQUIC | Native adapter |
-| `quinnperf` | Quinn | Rust packet engine; C++ owns UDP I/O |
-| `s2nperf` | s2n-quic | Rust packet engine; C++ owns UDP I/O |
-| `neqoperf` | Neqo | Rust packet engine; C++ owns UDP I/O |
-| `noqperf` | noq | Rust packet engine; C++ owns UDP I/O |
-| `quiczigperf` | quic-zig | Zig packet engine; C++ owns UDP I/O |
-| `mvfstperf` | mvfst | Folly/mvfst transport; C++ owns UDP I/O |
+Stacks that implement multipath at their pinned version. These are the targets of
+this fork:
 
-Packet-engine adapters use quicperf-maintained fork branches where upstream has
-not yet absorbed the quicperf C ABI surface:
+| Binary | Stack | Multipath version | Notes |
+|---|---|---|---|
+| `picoperf` | picoquic | draft-ietf-quic-multipath-20 | Native adapter |
+| `noqperf` | noq | draft-ietf-quic-multipath-21 | Rust packet engine; C++ owns UDP I/O |
+| `xquicperf` | XQUIC | draft-ietf-quic-multipath-10 | Native adapter |
+| `tquicperf` | TQUIC | draft-ietf-quic-multipath-05 | Native adapter |
 
-| Dependency | Branch |
-|---|---|
-| `victorstewart/quinn` | `quicperf-c-abi` |
-| `victorstewart/s2n-quic` | `quicperf-c-abi` |
-| `victorstewart/neqo` | `quicperf-c-abi` |
-| `victorstewart/noq` | `quicperf-c-abi` |
-| `endel/quic-zig` | `main` |
+No adapter negotiates multipath yet, so every binary still runs single-path. The
+drafts differ on the wire; see [docs/multipath-support.md](docs/multipath-support.md).
+The other eight stacks of upstream quicperf have no multipath and were removed.
 
-`mvfstperf` uses upstream mvfst/Fizz/Folly Depofiles.
+`noqperf` builds noq from the quicperf-maintained branch
+`victorstewart/noq:quicperf-c-abi`, which carries changes upstream noq has not
+yet absorbed; the C ABI itself is in `rust-packet-ffi/`.
+`tcpperf` is a TCP+TLS sidecar, not part of the QUIC comparison.
 
 ## Build
+
+Requirements: CMake 4.3.2 or later, a C++20 compiler, Rust (`cargo`) and
+`ripgrep`. Native dependencies are pinned in `depofiles/` and built by `depos`.
+Where unprivileged user namespaces are blocked (the Ubuntu 24.04 default),
+`depos` builds outside its sandbox and finds tools only in the system
+directories, so `cmake` and `ninja` must be present in `/usr/bin`.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -72,8 +78,8 @@ cmake --build build --parallel "$(nproc)"
 ```
 
 Release builds use `-O3`, native CPU flags where available, and LTO by default.
-Rust packet engines build in Cargo release mode with native CPU flags and LTO;
-the Zig packet engine builds with `ReleaseFast`.
+The Rust packet engine builds in Cargo release mode with native CPU flags and
+LTO.
 
 The build also runs `tools/audit-cpp-io-boundary.sh`, which rejects measured
 adapter code that bypasses the shared C++ UDP I/O path.
@@ -83,13 +89,13 @@ adapter code that bypasses the shared C++ UDP I/O path.
 Server:
 
 ```sh
-./build/bin/ngtcp2perf server syscall loopback download
+./build/bin/picoperf server syscall loopback download
 ```
 
 Client:
 
 ```sh
-./build/bin/ngtcp2perf client syscall loopback download
+./build/bin/picoperf client syscall loopback download
 ```
 
 General form:
@@ -251,17 +257,20 @@ visibility-only unless the row has at least 300 measured samples.
 Benchmark controls include one pinned userspace server thread, unpinned client
 load workers, shared TLS 1.3 Ed25519 material, loopback CUBIC for every adapter,
 common `syscall` and `iouring` UDP backends, default UDP GSO/GRO on the
-`iouring` path, and C++-owned UDP I/O for Rust, Zig, and mvfst adapters.
+`iouring` path, and C++-owned UDP I/O for the Rust packet engine.
 
 See [docs/methodology.md](docs/methodology.md) for gates, status meanings, and
 row selection details.
 
 ## Results
 
-Latest committed results were collected on June 1, 2026.
-Current artifacts and caveats are in [docs/latest-results.md](docs/latest-results.md).
-The README intentionally does not duplicate the result table.
+No results have been published yet. Upstream quicperf's single-path results
+(collected on June 1, 2026) are in
+[victorstewart/quicperf](https://github.com/victorstewart/quicperf) and in this
+repository at the fork base, upstream commit `43660c9`.
 
 ## License
 
-Apache License, Version 2.0. See [LICENSE](LICENSE).
+Apache License, Version 2.0. See [LICENSE](LICENSE). This is a modified fork of
+[victorstewart/quicperf](https://github.com/victorstewart/quicperf); the fork starts
+at upstream commit `43660c9`, and the git history after it lists the changes.

@@ -13,16 +13,13 @@ use std::{
 use rustls::{
     client::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-        ClientSessionStore, Tls12ClientSessionValue, Tls13ClientSessionValue, WebPkiServerVerifier,
+        ClientSessionStore, Tls12ClientSessionValue, Tls13ClientSessionValue,
     },
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime},
     DigitallySignedStruct, NamedGroup, SignatureScheme,
 };
 
-const QPF_LIBRARY_QUINN: u32 = 1;
 const QPF_LIBRARY_NOQ: u32 = 2;
-const QPF_LIBRARY_NEQO: u32 = 3;
-const QPF_LIBRARY_S2N: u32 = 4;
 const ALPN: &[u8] = b"perf";
 const MAX_DATAGRAMS: usize = 1;
 const MAX_PROTO_DRIVE_PASSES: usize = 256;
@@ -58,10 +55,7 @@ pub struct qpf_engine_t {
 }
 
 enum Engine {
-    Quinn(quinn_engine::QuinnEngine),
     Noq(noq_engine::NoqEngine),
-    Neqo(neqo_engine::NeqoEngine),
-    S2n(s2n_engine::S2nEngine),
 }
 
 trait PacketEngine {
@@ -137,37 +131,25 @@ trait PacketEngine {
 impl PacketEngine for Engine {
     fn connect(&mut self, remote: SocketAddr, now_us: u64) -> Result<u64, String> {
         match self {
-            Self::Quinn(engine) => engine.connect(remote, now_us),
             Self::Noq(engine) => engine.connect(remote, now_us),
-            Self::Neqo(engine) => engine.connect(remote, now_us),
-            Self::S2n(engine) => engine.connect(remote, now_us),
         }
     }
 
     fn accept_connection(&mut self) -> Option<u64> {
         match self {
-            Self::Quinn(engine) => engine.accept_connection(),
             Self::Noq(engine) => engine.accept_connection(),
-            Self::Neqo(engine) => engine.accept_connection(),
-            Self::S2n(engine) => engine.accept_connection(),
         }
     }
 
     fn is_connected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.is_connected(conn_id, now_us),
             Self::Noq(engine) => engine.is_connected(conn_id, now_us),
-            Self::Neqo(engine) => engine.is_connected(conn_id, now_us),
-            Self::S2n(engine) => engine.is_connected(conn_id, now_us),
         }
     }
 
     fn receive(&mut self, remote: SocketAddr, data: &[u8], now_us: u64) -> Result<(), String> {
         match self {
-            Self::Quinn(engine) => engine.receive(remote, data, now_us),
             Self::Noq(engine) => engine.receive(remote, data, now_us),
-            Self::Neqo(engine) => engine.receive(remote, data, now_us),
-            Self::S2n(engine) => engine.receive(remote, data, now_us),
         }
     }
 
@@ -177,28 +159,19 @@ impl PacketEngine for Engine {
         out: &mut [u8],
     ) -> Result<Option<(SocketAddr, usize)>, String> {
         match self {
-            Self::Quinn(engine) => engine.poll_transmit(now_us, out),
             Self::Noq(engine) => engine.poll_transmit(now_us, out),
-            Self::Neqo(engine) => engine.poll_transmit(now_us, out),
-            Self::S2n(engine) => engine.poll_transmit(now_us, out),
         }
     }
 
     fn next_timeout_us(&mut self, now_us: u64) -> Result<Option<u64>, String> {
         match self {
-            Self::Quinn(engine) => engine.next_timeout_us(now_us),
             Self::Noq(engine) => engine.next_timeout_us(now_us),
-            Self::Neqo(engine) => engine.next_timeout_us(now_us),
-            Self::S2n(engine) => engine.next_timeout_us(now_us),
         }
     }
 
     fn on_timeout(&mut self, now_us: u64) -> Result<(), String> {
         match self {
-            Self::Quinn(engine) => engine.on_timeout(now_us),
             Self::Noq(engine) => engine.on_timeout(now_us),
-            Self::Neqo(engine) => engine.on_timeout(now_us),
-            Self::S2n(engine) => engine.on_timeout(now_us),
         }
     }
 
@@ -209,10 +182,7 @@ impl PacketEngine for Engine {
         out: &mut Vec<u8>,
     ) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.export_resumption_state(conn_id, now_us, out),
             Self::Noq(engine) => engine.export_resumption_state(conn_id, now_us, out),
-            Self::Neqo(engine) => engine.export_resumption_state(conn_id, now_us, out),
-            Self::S2n(engine) => engine.export_resumption_state(conn_id, now_us, out),
         }
     }
 
@@ -223,64 +193,43 @@ impl PacketEngine for Engine {
         now_us: u64,
     ) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.import_resumption_state(data, use_zero_rtt, now_us),
             Self::Noq(engine) => engine.import_resumption_state(data, use_zero_rtt, now_us),
-            Self::Neqo(engine) => engine.import_resumption_state(data, use_zero_rtt, now_us),
-            Self::S2n(engine) => engine.import_resumption_state(data, use_zero_rtt, now_us),
         }
     }
 
     fn connection_resumed(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.connection_resumed(conn_id, now_us),
             Self::Noq(engine) => engine.connection_resumed(conn_id, now_us),
-            Self::Neqo(engine) => engine.connection_resumed(conn_id, now_us),
-            Self::S2n(engine) => engine.connection_resumed(conn_id, now_us),
         }
     }
 
     fn zero_rtt_attempted(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.zero_rtt_attempted(conn_id, now_us),
             Self::Noq(engine) => engine.zero_rtt_attempted(conn_id, now_us),
-            Self::Neqo(engine) => engine.zero_rtt_attempted(conn_id, now_us),
-            Self::S2n(engine) => engine.zero_rtt_attempted(conn_id, now_us),
         }
     }
 
     fn zero_rtt_accepted(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.zero_rtt_accepted(conn_id, now_us),
             Self::Noq(engine) => engine.zero_rtt_accepted(conn_id, now_us),
-            Self::Neqo(engine) => engine.zero_rtt_accepted(conn_id, now_us),
-            Self::S2n(engine) => engine.zero_rtt_accepted(conn_id, now_us),
         }
     }
 
     fn zero_rtt_rejected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.zero_rtt_rejected(conn_id, now_us),
             Self::Noq(engine) => engine.zero_rtt_rejected(conn_id, now_us),
-            Self::Neqo(engine) => engine.zero_rtt_rejected(conn_id, now_us),
-            Self::S2n(engine) => engine.zero_rtt_rejected(conn_id, now_us),
         }
     }
 
     fn open_bidi(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String> {
         match self {
-            Self::Quinn(engine) => engine.open_bidi(conn_id, now_us),
             Self::Noq(engine) => engine.open_bidi(conn_id, now_us),
-            Self::Neqo(engine) => engine.open_bidi(conn_id, now_us),
-            Self::S2n(engine) => engine.open_bidi(conn_id, now_us),
         }
     }
 
     fn accept_bidi(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String> {
         match self {
-            Self::Quinn(engine) => engine.accept_bidi(conn_id, now_us),
             Self::Noq(engine) => engine.accept_bidi(conn_id, now_us),
-            Self::Neqo(engine) => engine.accept_bidi(conn_id, now_us),
-            Self::S2n(engine) => engine.accept_bidi(conn_id, now_us),
         }
     }
 
@@ -292,10 +241,7 @@ impl PacketEngine for Engine {
         now_us: u64,
     ) -> Result<usize, String> {
         match self {
-            Self::Quinn(engine) => engine.stream_send(conn_id, stream_id, data, now_us),
             Self::Noq(engine) => engine.stream_send(conn_id, stream_id, data, now_us),
-            Self::Neqo(engine) => engine.stream_send(conn_id, stream_id, data, now_us),
-            Self::S2n(engine) => engine.stream_send(conn_id, stream_id, data, now_us),
         }
     }
 
@@ -307,28 +253,19 @@ impl PacketEngine for Engine {
         now_us: u64,
     ) -> Result<(usize, bool), String> {
         match self {
-            Self::Quinn(engine) => engine.stream_recv(conn_id, stream_id, out, now_us),
             Self::Noq(engine) => engine.stream_recv(conn_id, stream_id, out, now_us),
-            Self::Neqo(engine) => engine.stream_recv(conn_id, stream_id, out, now_us),
-            Self::S2n(engine) => engine.stream_recv(conn_id, stream_id, out, now_us),
         }
     }
 
     fn stream_finish(&mut self, conn_id: u64, stream_id: u64, now_us: u64) -> Result<(), String> {
         match self {
-            Self::Quinn(engine) => engine.stream_finish(conn_id, stream_id, now_us),
             Self::Noq(engine) => engine.stream_finish(conn_id, stream_id, now_us),
-            Self::Neqo(engine) => engine.stream_finish(conn_id, stream_id, now_us),
-            Self::S2n(engine) => engine.stream_finish(conn_id, stream_id, now_us),
         }
     }
 
     fn datagram_send(&mut self, conn_id: u64, data: &[u8], now_us: u64) -> Result<bool, String> {
         match self {
-            Self::Quinn(engine) => engine.datagram_send(conn_id, data, now_us),
             Self::Noq(engine) => engine.datagram_send(conn_id, data, now_us),
-            Self::Neqo(engine) => engine.datagram_send(conn_id, data, now_us),
-            Self::S2n(engine) => engine.datagram_send(conn_id, data, now_us),
         }
     }
 
@@ -339,10 +276,7 @@ impl PacketEngine for Engine {
         now_us: u64,
     ) -> Result<Option<usize>, String> {
         match self {
-            Self::Quinn(engine) => engine.datagram_recv(conn_id, out, now_us),
             Self::Noq(engine) => engine.datagram_recv(conn_id, out, now_us),
-            Self::Neqo(engine) => engine.datagram_recv(conn_id, out, now_us),
-            Self::S2n(engine) => engine.datagram_recv(conn_id, out, now_us),
         }
     }
 }
@@ -452,32 +386,6 @@ impl ObservedClientSessionStore {
         self.tls13_early_taken.load(Ordering::Relaxed)
     }
 
-    fn ticket_count_for(&self, server_name: &str) -> usize {
-        let Ok(server_name) = ServerName::try_from(server_name.to_owned()) else {
-            return 0;
-        };
-        self.tls13_tickets
-            .lock()
-            .expect("rustls ticket cache poisoned")
-            .get(&server_name)
-            .map_or(0, VecDeque::len)
-    }
-
-    fn early_ticket_count_for(&self, server_name: &str) -> usize {
-        let Ok(server_name) = ServerName::try_from(server_name.to_owned()) else {
-            return 0;
-        };
-        self.tls13_tickets
-            .lock()
-            .expect("rustls ticket cache poisoned")
-            .get(&server_name)
-            .map_or(0, |tickets| {
-                tickets
-                    .iter()
-                    .filter(|ticket| ticket.max_early_data_size() > 0)
-                    .count()
-            })
-    }
 }
 
 impl ClientSessionStore for ObservedClientSessionStore {
@@ -596,14 +504,6 @@ fn shared_session_store_taken(verify: bool) -> u64 {
 
 fn shared_session_store_early_taken(verify: bool) -> u64 {
     shared_session_store(verify).early_taken()
-}
-
-fn shared_session_store_ticket_count(verify: bool, server_name: &str) -> usize {
-    shared_session_store(verify).ticket_count_for(server_name)
-}
-
-fn shared_session_store_early_ticket_count(verify: bool, server_name: &str) -> usize {
-    shared_session_store(verify).early_ticket_count_for(server_name)
 }
 
 fn store_error(message: impl Into<String>) -> i32 {
@@ -725,47 +625,6 @@ fn client_tls_config(
         .expect("rustls client config cache poisoned")
         .insert(key, config.clone());
     config
-}
-
-fn server_tls_config(
-    certs: Vec<CertificateDer<'static>>,
-    key: PrivateKeyDer<'static>,
-) -> rustls::ServerConfig {
-    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .expect("ring provider supports TLS 1.3")
-    .with_no_client_auth()
-    .with_single_cert(certs, key)
-    .expect("benchmark certificate/key pair is valid");
-    config.max_early_data_size = u32::MAX;
-    config.alpn_protocols = vec![ALPN.to_vec()];
-    config
-}
-
-fn configured_cert_chain_valid(cert_path: &str, chain_path: &str) -> Result<bool, String> {
-    let certs = load_certs(cert_path)?;
-    let Some(end_entity) = certs.first() else {
-        return Ok(false);
-    };
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in load_certs(chain_path)? {
-        roots
-            .add(cert)
-            .map_err(|e| format!("benchmark root certificate is invalid: {e:?}"))?;
-    }
-    let verifier = WebPkiServerVerifier::builder_with_provider(
-        Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
-    )
-    .build()
-    .map_err(|e| format!("build benchmark chain verifier: {e:?}"))?;
-    let server_name =
-        ServerName::try_from("localhost").map_err(|e| format!("benchmark server name: {e:?}"))?;
-    Ok(verifier
-        .verify_server_cert(end_entity, &certs[1..], &server_name, &[], UnixTime::now())
-        .is_ok())
 }
 
 fn checked_slice<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], String> {
@@ -1509,16 +1368,6 @@ macro_rules! proto_engine {
 }
 
 proto_engine!(
-    quinn_engine,
-    QuinnEngine,
-    quinn_proto,
-    Arc::new(quinn_proto::congestion::BbrConfig::default()),
-    MAX_DATAGRAMS,
-    |endpoint: &mut quinn_proto::Endpoint, now, remote, data, buf: &mut Vec<u8>| endpoint
-        .handle(now, remote, None, None, data, buf)
-);
-
-proto_engine!(
     noq_engine,
     NoqEngine,
     noq_proto,
@@ -1533,1539 +1382,12 @@ proto_engine!(
     )
 );
 
-mod neqo_engine {
-    use super::*;
-    use neqo_common::{event::Provider as _, Datagram, Tos};
-    use neqo_transport::{
-        server::Server, Connection, ConnectionEvent, ConnectionParameters, Error, Output, State,
-        StreamId, StreamType, ZeroRttState,
-    };
-    use nss::{AllowZeroRtt, AuthenticationStatus};
-    use std::{cell::RefCell, rc::Rc};
-
-    struct ServerConn {
-        conn: Rc<RefCell<Connection>>,
-        connected: bool,
-        ticket_sent: bool,
-        accepted_streams: VecDeque<u64>,
-        datagrams: VecDeque<Vec<u8>>,
-    }
-
-    struct Outbound {
-        destination: SocketAddr,
-        bytes: Vec<u8>,
-    }
-
-    pub struct NeqoEngine {
-        is_server: bool,
-        local_addr: SocketAddr,
-        params: ConnectionParameters,
-        server: Option<Server>,
-        client: Option<Connection>,
-        client_connected: bool,
-        client_accepted_streams: VecDeque<u64>,
-        client_datagrams: VecDeque<Vec<u8>>,
-        server_conns: HashMap<u64, ServerConn>,
-        server_ptr_to_id: HashMap<usize, u64>,
-        accepted_connections: VecDeque<u64>,
-        outbound: VecDeque<Outbound>,
-        resumption_token: Option<Vec<u8>>,
-        imported_resumption_token: Option<Vec<u8>>,
-        next_conn_id: u64,
-        callback: Option<Duration>,
-        tls_verify_peer: bool,
-        tls_chain_valid: bool,
-    }
-
-    impl NeqoEngine {
-        pub fn new(config: &QpfConfig) -> Result<Self, String> {
-            test_fixture::fixture_init();
-            let cert_path = unsafe { cstr(config.cert_path)? };
-            let chain_path = unsafe { cstr(config.chain_path)? };
-            let tls_chain_valid =
-                !config.tls_verify_peer || configured_cert_chain_valid(&cert_path, &chain_path)?;
-            let params = ConnectionParameters::default()
-                .max_data(config.connection_window)
-                .max_stream_data(StreamType::BiDi, false, config.stream_window)
-                .max_stream_data(StreamType::BiDi, true, config.stream_window)
-                .max_stream_data(StreamType::UniDi, true, config.stream_window)
-                .max_streams(StreamType::BiDi, config.max_bidi_streams)
-                .max_streams(StreamType::UniDi, config.max_uni_streams)
-                .idle_timeout(Duration::from_millis(config.idle_timeout_ms))
-                .datagram_size(u64::from(config.udp_payload_size))
-                .incoming_datagram_queue(1024)
-                .outgoing_datagram_queue(1024)
-                .pmtud(false);
-            let now = Instant::now();
-            let server = if config.is_server {
-                let anti_replay_window = Duration::from_secs(10);
-                let anti_replay_now = now.checked_sub(anti_replay_window).unwrap_or(now);
-                Some(
-                    Server::new(
-                        now,
-                        test_fixture::DEFAULT_KEYS,
-                        test_fixture::DEFAULT_ALPN,
-                        nss::AntiReplay::new(anti_replay_now, anti_replay_window, 7, 14)
-                            .map_err(|e| format!("neqo anti replay config: {e:?}"))?,
-                        Box::new(AllowZeroRtt {}),
-                        Rc::new(RefCell::new(
-                            test_fixture::CountingConnectionIdGenerator::default(),
-                        )),
-                        params.clone(),
-                    )
-                    .map_err(|e| format!("neqo server config: {e:?}"))?,
-                )
-            } else {
-                None
-            };
-            Ok(Self {
-                is_server: config.is_server,
-                local_addr: socket_from_qpf(&config.local_addr),
-                params,
-                server,
-                client: None,
-                client_connected: false,
-                client_accepted_streams: VecDeque::new(),
-                client_datagrams: VecDeque::new(),
-                server_conns: HashMap::new(),
-                server_ptr_to_id: HashMap::new(),
-                accepted_connections: VecDeque::new(),
-                outbound: VecDeque::new(),
-                resumption_token: None,
-                imported_resumption_token: None,
-                next_conn_id: 1,
-                callback: None,
-                tls_verify_peer: config.tls_verify_peer,
-                tls_chain_valid,
-            })
-        }
-
-        fn queue_output(&mut self, output: Output) {
-            match output {
-                Output::Datagram(datagram) => self.outbound.push_back(Outbound {
-                    destination: datagram.destination(),
-                    bytes: datagram.to_vec(),
-                }),
-                Output::Callback(delay) => self.callback = Some(delay),
-                Output::None => {}
-            }
-        }
-
-        fn drive_output(&mut self, now: Instant) {
-            if self.is_server {
-                loop {
-                    let output = self.server.as_mut().unwrap().process_output(now);
-                    let done = !matches!(output, Output::Datagram(_));
-                    self.queue_output(output);
-                    if done {
-                        break;
-                    }
-                }
-                self.drain_server_events(now);
-            } else if self.client.is_some() {
-                loop {
-                    let output = self.client.as_mut().unwrap().process_output(now);
-                    let done = !matches!(output, Output::Datagram(_));
-                    self.queue_output(output);
-                    if done {
-                        break;
-                    }
-                }
-                self.drain_client_events(now);
-            }
-        }
-
-        fn drain_client_events(&mut self, now: Instant) {
-            let Some(conn) = self.client.as_mut() else {
-                return;
-            };
-            let events: Vec<_> = conn.events().collect();
-            for event in events {
-                match event {
-                    ConnectionEvent::AuthenticationNeeded
-                    | ConnectionEvent::EchFallbackAuthenticationNeeded { .. } => {
-                        let status = if self.tls_verify_peer && !self.tls_chain_valid {
-                            AuthenticationStatus::PolicyRejection
-                        } else {
-                            AuthenticationStatus::Ok
-                        };
-                        conn.authenticated(status, now);
-                    }
-                    ConnectionEvent::StateChange(state) if state.connected() => {
-                        self.client_connected = true;
-                    }
-                    ConnectionEvent::StateChange(State::Closed(_)) => {
-                        self.client_connected = false;
-                    }
-                    ConnectionEvent::NewStream { stream_id } if stream_id.is_bidi() => {
-                        self.client_accepted_streams.push_back(stream_id.as_u64());
-                    }
-                    ConnectionEvent::Datagram(data) => {
-                        self.client_datagrams.push_back(data);
-                    }
-                    ConnectionEvent::ResumptionToken(token) => {
-                        self.resumption_token = Some(token.as_ref().to_vec());
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        fn refresh_resumption_token(&mut self, now: Instant) {
-            if self.resumption_token.is_some() {
-                return;
-            }
-            if let Some(conn) = self.client.as_mut() {
-                if let Some(token) = conn.take_resumption_token(now) {
-                    self.resumption_token = Some(token.as_ref().to_vec());
-                }
-            }
-        }
-
-        fn drain_server_events(&mut self, now: Instant) {
-            let active = self.server.as_ref().unwrap().active_connections();
-            for conn_ref in active {
-                let rc = conn_ref.connection();
-                let ptr = Rc::as_ptr(&rc) as usize;
-                let id = if let Some(id) = self.server_ptr_to_id.get(&ptr).copied() {
-                    id
-                } else {
-                    let id = self.next_conn_id;
-                    self.next_conn_id += 1;
-                    self.server_ptr_to_id.insert(ptr, id);
-                    self.server_conns.insert(
-                        id,
-                        ServerConn {
-                            conn: Rc::clone(&rc),
-                            connected: false,
-                            ticket_sent: false,
-                            accepted_streams: VecDeque::new(),
-                            datagrams: VecDeque::new(),
-                        },
-                    );
-                    self.accepted_connections.push_back(id);
-                    id
-                };
-                let ticket_output = {
-                    let state = self.server_conns.get_mut(&id).unwrap();
-                    let mut conn = rc.borrow_mut();
-                    let events: Vec<_> = conn.events().collect();
-                    for event in events {
-                        match event {
-                            ConnectionEvent::AuthenticationNeeded
-                            | ConnectionEvent::EchFallbackAuthenticationNeeded { .. } => {
-                                conn.authenticated(AuthenticationStatus::Ok, now);
-                            }
-                            ConnectionEvent::StateChange(next) if next.connected() => {
-                                state.connected = true;
-                                if !state.ticket_sent {
-                                    if conn.send_ticket(now, &[]).is_ok() {
-                                        state.ticket_sent = true;
-                                    }
-                                }
-                            }
-                            ConnectionEvent::NewStream { stream_id } if stream_id.is_bidi() => {
-                                state.accepted_streams.push_back(stream_id.as_u64());
-                            }
-                            ConnectionEvent::Datagram(data) => {
-                                state.datagrams.push_back(data);
-                            }
-                            _ => {}
-                        }
-                    }
-                    if state.ticket_sent {
-                        Some(conn.process_output(now))
-                    } else {
-                        None
-                    }
-                };
-                if let Some(output) = ticket_output {
-                    self.queue_output(output);
-                }
-            }
-        }
-
-        fn client_mut(&mut self) -> Result<&mut Connection, String> {
-            self.client
-                .as_mut()
-                .ok_or_else(|| "neqo client connection not created".to_string())
-        }
-
-        fn server_conn(&mut self, conn_id: u64) -> Result<Rc<RefCell<Connection>>, String> {
-            self.server_conns
-                .get(&conn_id)
-                .map(|state| Rc::clone(&state.conn))
-                .ok_or_else(|| format!("unknown neqo server connection {conn_id}"))
-        }
-    }
-
-    impl PacketEngine for NeqoEngine {
-        fn connect(&mut self, remote: SocketAddr, _now_us: u64) -> Result<u64, String> {
-            if self.is_server {
-                return Err("neqo connect called on server".into());
-            }
-            let now = Instant::now();
-            let conn = Connection::new_client(
-                test_fixture::DEFAULT_SERVER_NAME,
-                test_fixture::DEFAULT_ALPN,
-                Rc::new(RefCell::new(
-                    test_fixture::CountingConnectionIdGenerator::default(),
-                )),
-                self.local_addr,
-                remote,
-                self.params.clone(),
-                now,
-            )
-            .map_err(|e| format!("neqo client: {e:?}"))?;
-            let mut conn = conn;
-            if let Some(token) = self.imported_resumption_token.as_deref() {
-                conn.enable_resumption(now, token)
-                    .map_err(|e| format!("neqo enable resumption: {e:?}"))?;
-            }
-            self.client = Some(conn);
-            self.drive_output(now);
-            Ok(0)
-        }
-
-        fn accept_connection(&mut self) -> Option<u64> {
-            self.accepted_connections.pop_front()
-        }
-
-        fn is_connected(&mut self, conn_id: u64, _now_us: u64) -> Result<bool, String> {
-            let now = Instant::now();
-            self.drive_output(now);
-            if self.is_server {
-                Ok(self
-                    .server_conns
-                    .get(&conn_id)
-                    .is_some_and(|state| state.connected))
-            } else {
-                Ok(self.client_connected)
-            }
-        }
-
-        fn receive(&mut self, remote: SocketAddr, data: &[u8], _now_us: u64) -> Result<(), String> {
-            let now = Instant::now();
-            let datagram = Datagram::new(remote, self.local_addr, Tos::default(), data.to_vec());
-            if self.is_server {
-                let output = self.server.as_mut().unwrap().process([datagram], now);
-                self.queue_output(output);
-                self.drain_server_events(now);
-            } else {
-                self.client_mut()?.process_input(datagram, now);
-                self.drain_client_events(now);
-            }
-            self.drive_output(now);
-            Ok(())
-        }
-
-        fn poll_transmit(
-            &mut self,
-            _now_us: u64,
-            out: &mut [u8],
-        ) -> Result<Option<(SocketAddr, usize)>, String> {
-            if self.outbound.is_empty() {
-                self.drive_output(Instant::now());
-            }
-            if let Some(next) = self.outbound.pop_front() {
-                if next.bytes.len() > out.len() {
-                    return Err("neqo transmit buffer too small".into());
-                }
-                out[..next.bytes.len()].copy_from_slice(&next.bytes);
-                Ok(Some((next.destination, next.bytes.len())))
-            } else {
-                Ok(None)
-            }
-        }
-
-        fn next_timeout_us(&mut self, _now_us: u64) -> Result<Option<u64>, String> {
-            Ok(self
-                .callback
-                .map(|delay| delay.as_micros().min(u64::MAX as u128) as u64))
-        }
-
-        fn on_timeout(&mut self, _now_us: u64) -> Result<(), String> {
-            self.drive_output(Instant::now());
-            Ok(())
-        }
-
-        fn export_resumption_state(
-            &mut self,
-            _conn_id: u64,
-            _now_us: u64,
-            out: &mut Vec<u8>,
-        ) -> Result<bool, String> {
-            let now = Instant::now();
-            self.drive_output(now);
-            self.refresh_resumption_token(now);
-            let Some(token) = self.resumption_token.as_ref() else {
-                return Ok(false);
-            };
-            out.extend_from_slice(token);
-            Ok(true)
-        }
-
-        fn import_resumption_state(
-            &mut self,
-            data: &[u8],
-            _use_zero_rtt: bool,
-            _now_us: u64,
-        ) -> Result<bool, String> {
-            if data.is_empty() {
-                return Ok(false);
-            }
-            self.imported_resumption_token = Some(data.to_vec());
-            Ok(true)
-        }
-
-        fn connection_resumed(&mut self, _conn_id: u64, _now_us: u64) -> Result<bool, String> {
-            self.drive_output(Instant::now());
-            Ok(self
-                .client
-                .as_ref()
-                .and_then(|conn| conn.tls_info())
-                .is_some_and(|info| info.resumed()))
-        }
-
-        fn zero_rtt_attempted(&mut self, _conn_id: u64, _now_us: u64) -> Result<bool, String> {
-            self.drive_output(Instant::now());
-            Ok(self.client.as_ref().is_some_and(|conn| {
-                matches!(
-                    conn.zero_rtt_state(),
-                    ZeroRttState::Sending
-                        | ZeroRttState::AcceptedClient
-                        | ZeroRttState::AcceptedServer
-                        | ZeroRttState::Rejected
-                )
-            }))
-        }
-
-        fn zero_rtt_accepted(&mut self, _conn_id: u64, _now_us: u64) -> Result<bool, String> {
-            self.drive_output(Instant::now());
-            Ok(self
-                .client
-                .as_ref()
-                .is_some_and(|conn| conn.zero_rtt_state() == ZeroRttState::AcceptedClient))
-        }
-
-        fn zero_rtt_rejected(&mut self, _conn_id: u64, _now_us: u64) -> Result<bool, String> {
-            self.drive_output(Instant::now());
-            Ok(self
-                .client
-                .as_ref()
-                .is_some_and(|conn| conn.zero_rtt_state() == ZeroRttState::Rejected))
-        }
-
-        fn open_bidi(&mut self, _conn_id: u64, _now_us: u64) -> Result<Option<u64>, String> {
-            let stream = self
-                .client_mut()?
-                .stream_create(StreamType::BiDi)
-                .map_err(|e| format!("neqo open stream: {e:?}"))?;
-            self.drive_output(Instant::now());
-            Ok(Some(stream.as_u64()))
-        }
-
-        fn accept_bidi(&mut self, conn_id: u64, _now_us: u64) -> Result<Option<u64>, String> {
-            self.drive_output(Instant::now());
-            if self.is_server {
-                Ok(self
-                    .server_conns
-                    .get_mut(&conn_id)
-                    .and_then(|state| state.accepted_streams.pop_front()))
-            } else {
-                Ok(self.client_accepted_streams.pop_front())
-            }
-        }
-
-        fn stream_send(
-            &mut self,
-            conn_id: u64,
-            stream_id: u64,
-            data: &[u8],
-            _now_us: u64,
-        ) -> Result<usize, String> {
-            let sid = StreamId::new(stream_id);
-            let written = if self.is_server {
-                self.server_conn(conn_id)?
-                    .borrow_mut()
-                    .stream_send(sid, data)
-            } else {
-                self.client_mut()?.stream_send(sid, data)
-            };
-            let written = match written {
-                Ok(written) => written,
-                Err(Error::NotAvailable) => 0,
-                Err(error) => return Err(format!("neqo stream_send: {error:?}")),
-            };
-            self.drive_output(Instant::now());
-            Ok(written)
-        }
-
-        fn stream_recv(
-            &mut self,
-            conn_id: u64,
-            stream_id: u64,
-            out: &mut [u8],
-            _now_us: u64,
-        ) -> Result<(usize, bool), String> {
-            let sid = StreamId::new(stream_id);
-            let read = if self.is_server {
-                self.server_conn(conn_id)?
-                    .borrow_mut()
-                    .stream_recv(sid, out)
-            } else {
-                self.client_mut()?.stream_recv(sid, out)
-            };
-            let result = match read {
-                Ok((read, fin)) => (read, fin),
-                Err(Error::NoMoreData) => (0, true),
-                Err(Error::NotAvailable) => (0, false),
-                Err(error) => {
-                    let zero_rtt_state = if self.is_server {
-                        self.server_conns
-                            .get(&conn_id)
-                            .map(|state| state.conn.borrow().zero_rtt_state())
-                    } else {
-                        self.client.as_ref().map(Connection::zero_rtt_state)
-                    };
-                    return Err(format!(
-                        "neqo stream_recv: {error:?} stream={stream_id} zero_rtt_state={zero_rtt_state:?}"
-                    ));
-                }
-            };
-            self.drive_output(Instant::now());
-            Ok(result)
-        }
-
-        fn stream_finish(
-            &mut self,
-            conn_id: u64,
-            stream_id: u64,
-            _now_us: u64,
-        ) -> Result<(), String> {
-            let sid = StreamId::new(stream_id);
-            let result = if self.is_server {
-                self.server_conn(conn_id)?
-                    .borrow_mut()
-                    .stream_close_send(sid)
-            } else {
-                self.client_mut()?.stream_close_send(sid)
-            };
-            match result {
-                Ok(()) | Err(Error::NoMoreData) => {}
-                Err(error) => return Err(format!("neqo stream_finish: {error:?}")),
-            }
-            self.drive_output(Instant::now());
-            Ok(())
-        }
-
-        fn datagram_send(
-            &mut self,
-            conn_id: u64,
-            data: &[u8],
-            _now_us: u64,
-        ) -> Result<bool, String> {
-            let result = if self.is_server {
-                self.server_conn(conn_id)?
-                    .borrow_mut()
-                    .send_datagram(data.to_vec(), None)
-            } else {
-                self.client_mut()?.send_datagram(data.to_vec(), None)
-            };
-            match result {
-                Ok(()) => Ok(true),
-                Err(Error::TooMuchData) | Err(Error::NotAvailable) => Ok(false),
-                Err(error) => Err(format!("neqo datagram_send: {error:?}")),
-            }
-        }
-
-        fn datagram_recv(
-            &mut self,
-            conn_id: u64,
-            out: &mut [u8],
-            _now_us: u64,
-        ) -> Result<Option<usize>, String> {
-            let datagram = if self.is_server {
-                self.server_conns
-                    .get_mut(&conn_id)
-                    .ok_or_else(|| format!("unknown neqo server connection {conn_id}"))?
-                    .datagrams
-                    .pop_front()
-            } else {
-                self.client_datagrams.pop_front()
-            };
-            let Some(datagram) = datagram else {
-                return Ok(None);
-            };
-            if datagram.len() > out.len() {
-                return Err(format!(
-                    "neqo datagram_recv buffer too small: {} > {}",
-                    datagram.len(),
-                    out.len()
-                ));
-            }
-            let len = datagram.len();
-            out[..len].copy_from_slice(&datagram);
-            Ok(Some(len))
-        }
-    }
-}
-
-mod s2n_engine {
-    use super::*;
-    use bytes::Bytes;
-    use core::{
-        future::Future,
-        pin::Pin,
-        task::{Context, Poll, RawWaker, RawWakerVTable, Waker},
-    };
-    use s2n_quic::{
-        client::{Connect, ConnectionAttempt},
-        connection::{Connection, Handle, StreamAcceptor},
-        provider::{
-            congestion_controller, datagram as s2n_datagram, io, limits, tls::rustls as s2n_rustls,
-        },
-        stream::BidirectionalStream,
-        Client, Server,
-    };
-    use s2n_quic_core::{
-        endpoint::Endpoint,
-        event::{api as s2n_event, Subscriber as S2nEventSubscriber},
-        inet::{datagram, ExplicitCongestionNotification, SocketAddress as S2nSocketAddress},
-        io::{rx, tx},
-        path::{Handle as _, Tuple},
-        time::{Clock, Timestamp},
-    };
-    use std::fmt;
-
-    type SharedDriver = Arc<Mutex<Option<Box<dyn EndpointDriver>>>>;
-    static S2N_SERVER_ZERO_RTT_PACKETS: AtomicU64 = AtomicU64::new(0);
-
-    #[derive(Default)]
-    struct S2nResumptionEventState {
-        client_zero_rtt_keys: AtomicU64,
-        client_zero_rtt_packets_sent: AtomicU64,
-    }
-
-    #[derive(Clone)]
-    struct S2nResumptionEvents {
-        state: Arc<S2nResumptionEventState>,
-    }
-
-    struct S2nConnectionEventContext {
-        is_server: bool,
-    }
-
-    impl S2nEventSubscriber for S2nResumptionEvents {
-        type ConnectionContext = S2nConnectionEventContext;
-
-        fn create_connection_context(
-            &mut self,
-            meta: &s2n_event::ConnectionMeta,
-            _info: &s2n_event::ConnectionInfo,
-        ) -> Self::ConnectionContext {
-            S2nConnectionEventContext {
-                is_server: matches!(meta.endpoint_type, s2n_event::EndpointType::Server { .. }),
-            }
-        }
-
-        fn on_key_update(
-            &mut self,
-            context: &mut Self::ConnectionContext,
-            _meta: &s2n_event::ConnectionMeta,
-            event: &s2n_event::KeyUpdate,
-        ) {
-            if !context.is_server && matches!(event.key_type, s2n_event::KeyType::ZeroRtt { .. }) {
-                self.state
-                    .client_zero_rtt_keys
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-        }
-
-        fn on_packet_received(
-            &mut self,
-            context: &mut Self::ConnectionContext,
-            _meta: &s2n_event::ConnectionMeta,
-            event: &s2n_event::PacketReceived,
-        ) {
-            if context.is_server
-                && matches!(event.packet_header, s2n_event::PacketHeader::ZeroRtt { .. })
-            {
-                S2N_SERVER_ZERO_RTT_PACKETS.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-
-        fn on_packet_sent(
-            &mut self,
-            context: &mut Self::ConnectionContext,
-            _meta: &s2n_event::ConnectionMeta,
-            event: &s2n_event::PacketSent,
-        ) {
-            if !context.is_server
-                && matches!(event.packet_header, s2n_event::PacketHeader::ZeroRtt { .. })
-            {
-                self.state
-                    .client_zero_rtt_packets_sent
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-        }
-    }
-
-    struct Inbound {
-        remote: S2nSocketAddress,
-        local: S2nSocketAddress,
-        bytes: Vec<u8>,
-    }
-
-    struct Outbound {
-        destination: SocketAddr,
-        bytes: Vec<u8>,
-    }
-
-    struct ManualClock {
-        now: Timestamp,
-    }
-
-    impl ManualClock {
-        fn new(now_us: u64) -> Self {
-            Self {
-                now: unsafe { Timestamp::from_duration(Duration::from_micros(now_us.max(1))) },
-            }
-        }
-    }
-
-    impl Clock for ManualClock {
-        fn get_time(&self) -> Timestamp {
-            self.now
-        }
-    }
-
-    struct ManualRxQueue {
-        packets: VecDeque<Inbound>,
-    }
-
-    impl rx::Queue for ManualRxQueue {
-        type Handle = Tuple;
-
-        fn for_each<F: FnMut(datagram::Header<Self::Handle>, &mut [u8])>(
-            &mut self,
-            mut on_packet: F,
-        ) {
-            while let Some(mut packet) = self.packets.pop_front() {
-                let header = datagram::Header {
-                    path: Tuple {
-                        remote_address: packet.remote.into(),
-                        local_address: packet.local.into(),
-                    },
-                    ecn: ExplicitCongestionNotification::default(),
-                };
-                on_packet(header, &mut packet.bytes);
-            }
-        }
-
-        fn is_empty(&self) -> bool {
-            self.packets.is_empty()
-        }
-    }
-
-    struct ManualTxQueue<'a> {
-        outbound: &'a mut VecDeque<Outbound>,
-        capacity: usize,
-    }
-
-    impl tx::Queue for ManualTxQueue<'_> {
-        type Handle = Tuple;
-
-        fn push<M: tx::Message<Handle = Self::Handle>>(
-            &mut self,
-            mut message: M,
-        ) -> Result<tx::Outcome, tx::Error> {
-            if self.capacity == 0 {
-                return Err(tx::Error::AtCapacity);
-            }
-
-            let mut bytes = vec![0u8; 65_535];
-            let len = message.write_payload(tx::PayloadBuffer::new(&mut bytes), 0)?;
-            bytes.truncate(len);
-            let destination = std::net::SocketAddr::from(message.path_handle().remote_address());
-            let index = self.outbound.len();
-            self.outbound.push_back(Outbound { destination, bytes });
-            self.capacity -= 1;
-            Ok(tx::Outcome { len, index })
-        }
-
-        fn capacity(&self) -> usize {
-            self.capacity
-        }
-    }
-
-    trait EndpointDriver: Send {
-        fn receive(&mut self, remote: SocketAddr, data: &[u8], now_us: u64);
-        fn drive(&mut self, now_us: u64);
-        fn pop_transmit(&mut self, now_us: u64) -> Option<Outbound>;
-        fn next_timeout_us(&self, now_us: u64) -> Option<u64>;
-    }
-
-    struct ManualEndpoint<E> {
-        endpoint: E,
-        local_addr: S2nSocketAddress,
-        inbound: VecDeque<Inbound>,
-        outbound: VecDeque<Outbound>,
-    }
-
-    impl<E> ManualEndpoint<E>
-    where
-        E: Endpoint<PathHandle = Tuple>,
-    {
-        fn clock(now_us: u64) -> ManualClock {
-            ManualClock::new(now_us)
-        }
-
-        fn poll_endpoint_wakeups(&mut self, now_us: u64) {
-            let clock = Self::clock(now_us);
-            for _ in 0..64 {
-                let result = with_context(|cx| self.endpoint.poll_wakeups(cx, &clock));
-                match result {
-                    Poll::Ready(Ok(0)) | Poll::Pending | Poll::Ready(Err(_)) => break,
-                    Poll::Ready(Ok(_)) => {}
-                }
-            }
-        }
-
-        fn transmit(&mut self, now_us: u64) {
-            let clock = Self::clock(now_us);
-            let mut queue = ManualTxQueue {
-                outbound: &mut self.outbound,
-                capacity: 64,
-            };
-            self.endpoint.transmit(&mut queue, &clock);
-        }
-    }
-
-    impl<E> EndpointDriver for ManualEndpoint<E>
-    where
-        E: Endpoint<PathHandle = Tuple>,
-    {
-        fn receive(&mut self, remote: SocketAddr, data: &[u8], now_us: u64) {
-            self.inbound.push_back(Inbound {
-                remote: remote.into(),
-                local: self.local_addr,
-                bytes: data.to_vec(),
-            });
-            let clock = Self::clock(now_us);
-            let mut queue = ManualRxQueue {
-                packets: core::mem::take(&mut self.inbound),
-            };
-            self.endpoint.receive(&mut queue, &clock);
-            self.poll_endpoint_wakeups(now_us);
-            self.transmit(now_us);
-        }
-
-        fn drive(&mut self, now_us: u64) {
-            self.poll_endpoint_wakeups(now_us);
-            self.transmit(now_us);
-        }
-
-        fn pop_transmit(&mut self, now_us: u64) -> Option<Outbound> {
-            if self.outbound.is_empty() {
-                self.drive(now_us);
-            }
-            self.outbound.pop_front()
-        }
-
-        fn next_timeout_us(&self, now_us: u64) -> Option<u64> {
-            let now = ManualClock::new(now_us).get_time();
-            self.endpoint.timeout().map(|deadline| {
-                if deadline <= now {
-                    0
-                } else {
-                    deadline
-                        .saturating_duration_since(now)
-                        .as_micros()
-                        .min(u64::MAX as u128) as u64
-                }
-            })
-        }
-    }
-
-    #[derive(Clone)]
-    struct ManualIo {
-        driver: SharedDriver,
-        local_addr: S2nSocketAddress,
-    }
-
-    impl fmt::Debug for ManualIo {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.debug_struct("ManualIo")
-                .field("local_addr", &self.local_addr)
-                .finish()
-        }
-    }
-
-    impl io::Provider for ManualIo {
-        type PathHandle = Tuple;
-        type Error = String;
-
-        fn start<E: Endpoint<PathHandle = Self::PathHandle>>(
-            self,
-            endpoint: E,
-        ) -> Result<S2nSocketAddress, Self::Error> {
-            let mut slot = self
-                .driver
-                .lock()
-                .map_err(|_| "manual io lock poisoned".to_string())?;
-            *slot = Some(Box::new(ManualEndpoint {
-                endpoint,
-                local_addr: self.local_addr,
-                inbound: VecDeque::new(),
-                outbound: VecDeque::new(),
-            }));
-            Ok(self.local_addr)
-        }
-    }
-
-    struct ConnState {
-        handle: Handle,
-        acceptor: StreamAcceptor,
-        connected: bool,
-    }
-
-    struct StreamState {
-        stream: BidirectionalStream,
-        pending_rx: VecDeque<Bytes>,
-    }
-
-    pub struct S2nEngine {
-        is_server: bool,
-        driver: SharedDriver,
-        client: Option<Client>,
-        server: Option<Server>,
-        pending_connect: Option<Pin<Box<ConnectionAttempt>>>,
-        connections: HashMap<u64, ConnState>,
-        accepted_connections: VecDeque<u64>,
-        streams: HashMap<(u64, u64), StreamState>,
-        next_conn_id: u64,
-        tls_verify_peer: bool,
-        imported_zero_rtt: bool,
-        resumption_take_baseline: u64,
-        resumption_early_take_baseline: u64,
-        zero_rtt_key_baseline: u64,
-        zero_rtt_packet_sent_baseline: u64,
-        server_zero_rtt_packet_baseline: u64,
-        event_state: Arc<S2nResumptionEventState>,
-        server_name: String,
-    }
-
-    impl S2nEngine {
-        pub fn new(config: &QpfConfig) -> Result<Self, String> {
-            let cert_path = unsafe { cstr(config.cert_path)? };
-            let key_path = unsafe { cstr(config.key_path)? };
-            let chain_path = unsafe { cstr(config.chain_path)? };
-            let local_addr: S2nSocketAddress = socket_from_qpf(&config.local_addr).into();
-            let server_name = if config.tls_verify_peer {
-                "localhost".to_string()
-            } else {
-                format!("quicperf-{}.localhost", config.local_addr.port)
-            };
-            let driver = Arc::new(Mutex::new(None));
-            let io = ManualIo {
-                driver: Arc::clone(&driver),
-                local_addr,
-            };
-            let event_state = Arc::new(S2nResumptionEventState::default());
-            let events = S2nResumptionEvents {
-                state: Arc::clone(&event_state),
-            };
-
-            let limits = limits::Limits::new()
-                .with_data_window(config.connection_window.min(u32::MAX as u64))
-                .map_err(|e| format!("s2n limits data window: {e:?}"))?
-                .with_bidirectional_local_data_window(config.stream_window.min(u32::MAX as u64))
-                .map_err(|e| format!("s2n limits bidi local window: {e:?}"))?
-                .with_bidirectional_remote_data_window(config.stream_window.min(u32::MAX as u64))
-                .map_err(|e| format!("s2n limits bidi remote window: {e:?}"))?
-                .with_unidirectional_data_window(config.stream_window.min(u32::MAX as u64))
-                .map_err(|e| format!("s2n limits uni window: {e:?}"))?
-                .with_max_open_local_bidirectional_streams(config.max_bidi_streams)
-                .map_err(|e| format!("s2n limits local bidi streams: {e:?}"))?
-                .with_max_open_remote_bidirectional_streams(config.max_bidi_streams)
-                .map_err(|e| format!("s2n limits remote bidi streams: {e:?}"))?
-                .with_max_open_local_unidirectional_streams(config.max_uni_streams)
-                .map_err(|e| format!("s2n limits local uni streams: {e:?}"))?
-                .with_max_open_remote_unidirectional_streams(config.max_uni_streams)
-                .map_err(|e| format!("s2n limits remote uni streams: {e:?}"))?
-                .with_max_idle_timeout(Duration::from_millis(config.idle_timeout_ms))
-                .map_err(|e| format!("s2n limits idle timeout: {e:?}"))?;
-
-            let (client, server) = if config.is_server {
-                let datagram = s2n_datagram::default::Endpoint::builder()
-                    .with_send_capacity(config.max_bidi_streams.max(1) as usize * 1024)
-                    .map_err(|e| format!("s2n datagram send capacity: {e:?}"))?
-                    .with_recv_capacity(config.max_bidi_streams.max(1) as usize * 1024)
-                    .map_err(|e| format!("s2n datagram recv capacity: {e:?}"))?
-                    .build()
-                    .map_err(|e| format!("s2n datagram build: {e:?}"))?;
-                let tls = s2n_rustls::Server::from(server_tls_config(
-                    load_certs(&cert_path)?,
-                    load_key(&key_path)?,
-                ));
-                let server_builder = Server::builder()
-                    .with_io(io)
-                    .map_err(|e| format!("s2n server io: {e}"))?
-                    .with_tls(tls)
-                    .map_err(|e| format!("s2n server tls: {e}"))?
-                    .with_event(events)
-                    .map_err(|e| format!("s2n server event: {e}"))?
-                    .with_limits(limits)
-                    .map_err(|e| format!("s2n server limits: {e}"))?
-                    .with_datagram(datagram)
-                    .map_err(|e| format!("s2n server datagram: {e}"))?;
-                let server = if config.use_bbr {
-                    server_builder
-                        .with_congestion_controller(congestion_controller::Bbr::default())
-                        .map_err(|e| format!("s2n server congestion: {e}"))?
-                        .start()
-                        .map_err(|e| format!("s2n server start: {e}"))?
-                } else {
-                    server_builder
-                        .with_congestion_controller(congestion_controller::Cubic::default())
-                        .map_err(|e| format!("s2n server congestion: {e}"))?
-                        .start()
-                        .map_err(|e| format!("s2n server start: {e}"))?
-                };
-                (None, Some(server))
-            } else {
-                let datagram = s2n_datagram::default::Endpoint::builder()
-                    .with_send_capacity(config.max_bidi_streams.max(1) as usize * 1024)
-                    .map_err(|e| format!("s2n datagram send capacity: {e:?}"))?
-                    .with_recv_capacity(config.max_bidi_streams.max(1) as usize * 1024)
-                    .map_err(|e| format!("s2n datagram recv capacity: {e:?}"))?
-                    .build()
-                    .map_err(|e| format!("s2n datagram build: {e:?}"))?;
-                let tls = s2n_rustls::Client::from(client_tls_config(
-                    load_certs(if config.tls_verify_peer {
-                        &chain_path
-                    } else {
-                        &cert_path
-                    })?,
-                    config.tls_verify_peer,
-                ));
-                let client_builder = Client::builder()
-                    .with_io(io)
-                    .map_err(|e| format!("s2n client io: {e}"))?
-                    .with_tls(tls)
-                    .map_err(|e| format!("s2n client tls: {e}"))?
-                    .with_event(events)
-                    .map_err(|e| format!("s2n client event: {e}"))?
-                    .with_limits(limits)
-                    .map_err(|e| format!("s2n client limits: {e}"))?
-                    .with_datagram(datagram)
-                    .map_err(|e| format!("s2n client datagram: {e}"))?;
-                let client = if config.use_bbr {
-                    client_builder
-                        .with_congestion_controller(congestion_controller::Bbr::default())
-                        .map_err(|e| format!("s2n client congestion: {e}"))?
-                        .start()
-                        .map_err(|e| format!("s2n client start: {e}"))?
-                } else {
-                    client_builder
-                        .with_congestion_controller(congestion_controller::Cubic::default())
-                        .map_err(|e| format!("s2n client congestion: {e}"))?
-                        .start()
-                        .map_err(|e| format!("s2n client start: {e}"))?
-                };
-                (Some(client), None)
-            };
-
-            Ok(Self {
-                is_server: config.is_server,
-                driver,
-                client,
-                server,
-                pending_connect: None,
-                connections: HashMap::new(),
-                accepted_connections: VecDeque::new(),
-                streams: HashMap::new(),
-                next_conn_id: if config.is_server { 1 } else { 0 },
-                tls_verify_peer: config.tls_verify_peer,
-                imported_zero_rtt: false,
-                resumption_take_baseline: 0,
-                resumption_early_take_baseline: 0,
-                zero_rtt_key_baseline: 0,
-                zero_rtt_packet_sent_baseline: 0,
-                server_zero_rtt_packet_baseline: 0,
-                event_state,
-                server_name,
-            })
-        }
-
-        fn with_driver<T>(
-            &self,
-            f: impl FnOnce(&mut dyn EndpointDriver) -> T,
-        ) -> Result<T, String> {
-            let mut guard = self
-                .driver
-                .lock()
-                .map_err(|_| "manual io lock poisoned".to_string())?;
-            let driver = guard
-                .as_mut()
-                .ok_or_else(|| "s2n manual io endpoint was not started".to_string())?;
-            Ok(f(driver.as_mut()))
-        }
-
-        fn insert_connection(&mut self, conn_id: u64, connection: Connection) {
-            let (handle, acceptor) = connection.split();
-            self.connections.insert(
-                conn_id,
-                ConnState {
-                    handle,
-                    acceptor,
-                    connected: true,
-                },
-            );
-        }
-
-        fn poll_application(&mut self) -> Result<bool, String> {
-            let mut progressed = false;
-            if let Some(attempt) = self.pending_connect.as_mut() {
-                let result = with_context(|cx| attempt.as_mut().poll(cx));
-                match result {
-                    Poll::Ready(Ok(connection)) => {
-                        self.insert_connection(0, connection);
-                        self.pending_connect = None;
-                        progressed = true;
-                    }
-                    Poll::Ready(Err(error)) => return Err(format!("s2n connect: {error:?}")),
-                    Poll::Pending => {}
-                }
-            }
-
-            let mut accepted = Vec::new();
-            if let Some(server) = self.server.as_mut() {
-                loop {
-                    match with_context(|cx| server.poll_accept(cx)) {
-                        Poll::Ready(Some(connection)) => {
-                            accepted.push(connection);
-                        }
-                        Poll::Ready(None) | Poll::Pending => break,
-                    }
-                }
-            }
-            for connection in accepted {
-                let conn_id = self.next_conn_id;
-                self.next_conn_id += 1;
-                self.insert_connection(conn_id, connection);
-                self.accepted_connections.push_back(conn_id);
-                progressed = true;
-            }
-            Ok(progressed)
-        }
-
-        fn drive_all(&mut self, now_us: u64) -> Result<(), String> {
-            for _ in 0..8 {
-                let progressed = self.poll_application()?;
-                if self.imported_zero_rtt && progressed && self.connections.contains_key(&0) {
-                    return Ok(());
-                }
-                self.with_driver(|driver| driver.drive(now_us))?;
-            }
-            self.poll_application().map(|_| ())
-        }
-
-        fn stream_mut(&mut self, conn_id: u64, stream_id: u64) -> Result<&mut StreamState, String> {
-            self.streams
-                .get_mut(&(conn_id, stream_id))
-                .ok_or_else(|| format!("unknown s2n stream {conn_id}/{stream_id}"))
-        }
-    }
-
-    impl PacketEngine for S2nEngine {
-        fn connect(&mut self, remote: SocketAddr, now_us: u64) -> Result<u64, String> {
-            if self.is_server {
-                return Err("s2n connect called on server".into());
-            }
-            let client = self
-                .client
-                .as_ref()
-                .ok_or_else(|| "s2n client not initialized".to_string())?;
-            let connect = Connect::new(remote).with_server_name(self.server_name.as_str());
-            self.pending_connect = Some(Box::pin(client.connect(connect)));
-            self.drive_all(now_us)?;
-            Ok(0)
-        }
-
-        fn accept_connection(&mut self) -> Option<u64> {
-            self.accepted_connections.pop_front()
-        }
-
-        fn is_connected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
-            self.drive_all(now_us)?;
-            Ok(self
-                .connections
-                .get(&conn_id)
-                .is_some_and(|state| state.connected))
-        }
-
-        fn receive(&mut self, remote: SocketAddr, data: &[u8], now_us: u64) -> Result<(), String> {
-            self.with_driver(|driver| driver.receive(remote, data, now_us))?;
-            self.drive_all(now_us)
-        }
-
-        fn poll_transmit(
-            &mut self,
-            now_us: u64,
-            out: &mut [u8],
-        ) -> Result<Option<(SocketAddr, usize)>, String> {
-            self.drive_all(now_us)?;
-            if let Some(packet) = self.with_driver(|driver| driver.pop_transmit(now_us))? {
-                if packet.bytes.len() > out.len() {
-                    return Err("s2n transmit buffer too small".into());
-                }
-                out[..packet.bytes.len()].copy_from_slice(&packet.bytes);
-                Ok(Some((packet.destination, packet.bytes.len())))
-            } else {
-                Ok(None)
-            }
-        }
-
-        fn next_timeout_us(&mut self, now_us: u64) -> Result<Option<u64>, String> {
-            self.with_driver(|driver| driver.next_timeout_us(now_us))
-        }
-
-        fn on_timeout(&mut self, now_us: u64) -> Result<(), String> {
-            self.drive_all(now_us)
-        }
-
-        fn export_resumption_state(
-            &mut self,
-            _conn_id: u64,
-            now_us: u64,
-            out: &mut Vec<u8>,
-        ) -> Result<bool, String> {
-            self.drive_all(now_us)?;
-            if shared_session_store_ticket_count(self.tls_verify_peer, &self.server_name) == 0 {
-                return Ok(false);
-            }
-            out.extend_from_slice(b"S2NRTT02");
-            out.extend_from_slice(self.server_name.as_bytes());
-            Ok(true)
-        }
-
-        fn import_resumption_state(
-            &mut self,
-            data: &[u8],
-            use_zero_rtt: bool,
-            _now_us: u64,
-        ) -> Result<bool, String> {
-            let Some(encoded_server_name) = data.strip_prefix(b"S2NRTT02") else {
-                return Ok(false);
-            };
-            let server_name = std::str::from_utf8(encoded_server_name)
-                .map_err(|e| format!("s2n resumption state server name: {e}"))?;
-            let available_tickets =
-                shared_session_store_ticket_count(self.tls_verify_peer, server_name);
-            let available_early_tickets =
-                shared_session_store_early_ticket_count(self.tls_verify_peer, server_name);
-            if available_tickets == 0 || (use_zero_rtt && available_early_tickets == 0) {
-                return Ok(false);
-            }
-            self.server_name = server_name.to_string();
-            self.imported_zero_rtt = use_zero_rtt;
-            self.resumption_take_baseline = shared_session_store_taken(self.tls_verify_peer);
-            self.resumption_early_take_baseline =
-                shared_session_store_early_taken(self.tls_verify_peer);
-            self.zero_rtt_key_baseline = self
-                .event_state
-                .client_zero_rtt_keys
-                .load(Ordering::Relaxed);
-            self.zero_rtt_packet_sent_baseline = self
-                .event_state
-                .client_zero_rtt_packets_sent
-                .load(Ordering::Relaxed);
-            self.server_zero_rtt_packet_baseline =
-                S2N_SERVER_ZERO_RTT_PACKETS.load(Ordering::Relaxed);
-            Ok(true)
-        }
-
-        fn connection_resumed(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
-            self.drive_all(now_us)?;
-            let connected = self
-                .connections
-                .get(&conn_id)
-                .is_some_and(|state| state.connected);
-            Ok(connected
-                && (shared_session_store_taken(self.tls_verify_peer)
-                    > self.resumption_take_baseline
-                    || shared_session_store_early_taken(self.tls_verify_peer)
-                        > self.resumption_early_take_baseline))
-        }
-
-        fn zero_rtt_attempted(&mut self, _conn_id: u64, now_us: u64) -> Result<bool, String> {
-            self.drive_all(now_us)?;
-            let zero_rtt_keys = self
-                .event_state
-                .client_zero_rtt_keys
-                .load(Ordering::Relaxed);
-            let zero_rtt_packets = self
-                .event_state
-                .client_zero_rtt_packets_sent
-                .load(Ordering::Relaxed);
-            if std::env::var_os("QUICPERF_PACKET_RESUMPTION_DEBUG").is_some() {
-                eprintln!(
-                    "s2n zero_rtt_attempted_debug imported={} keys={} key_baseline={} packets={} packet_baseline={}",
-                    self.imported_zero_rtt,
-                    zero_rtt_keys,
-                    self.zero_rtt_key_baseline,
-                    zero_rtt_packets,
-                    self.zero_rtt_packet_sent_baseline
-                );
-            }
-            Ok(self.imported_zero_rtt
-                && (zero_rtt_keys > self.zero_rtt_key_baseline
-                    || zero_rtt_packets > self.zero_rtt_packet_sent_baseline))
-        }
-
-        fn zero_rtt_accepted(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
-            self.drive_all(now_us)?;
-            Ok(self.zero_rtt_attempted(conn_id, now_us)?
-                && self.connection_resumed(conn_id, now_us)?
-                && self
-                    .event_state
-                    .client_zero_rtt_keys
-                    .load(Ordering::Relaxed)
-                    > self.zero_rtt_key_baseline)
-        }
-
-        fn zero_rtt_rejected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
-            let attempted = self.zero_rtt_attempted(conn_id, now_us)?;
-            Ok(attempted
-                && S2N_SERVER_ZERO_RTT_PACKETS.load(Ordering::Relaxed)
-                    > self.server_zero_rtt_packet_baseline)
-        }
-
-        fn open_bidi(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String> {
-            let zero_rtt_connection_ready =
-                self.imported_zero_rtt && self.connections.contains_key(&conn_id);
-            if !zero_rtt_connection_ready {
-                self.drive_all(now_us)?;
-            }
-            let Some(conn) = self.connections.get_mut(&conn_id) else {
-                if self.pending_connect.is_some() {
-                    return Ok(None);
-                }
-                return Err(format!("unknown s2n connection {conn_id}"));
-            };
-            match with_context(|cx| conn.handle.poll_open_bidirectional_stream(cx)) {
-                Poll::Ready(Ok(stream)) => {
-                    let stream_id = stream.id();
-                    self.streams.insert(
-                        (conn_id, stream_id),
-                        StreamState {
-                            stream,
-                            pending_rx: VecDeque::new(),
-                        },
-                    );
-                    if !self.imported_zero_rtt {
-                        self.drive_all(now_us)?;
-                    }
-                    Ok(Some(stream_id))
-                }
-                Poll::Ready(Err(error)) => Err(format!("s2n open stream: {error:?}")),
-                Poll::Pending => {
-                    self.drive_all(now_us)?;
-                    Ok(None)
-                }
-            }
-        }
-
-        fn accept_bidi(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String> {
-            self.drive_all(now_us)?;
-            let Some(conn) = self.connections.get_mut(&conn_id) else {
-                return Err(format!("unknown s2n connection {conn_id}"));
-            };
-            match with_context(|cx| conn.acceptor.poll_accept_bidirectional_stream(cx)) {
-                Poll::Ready(Ok(Some(stream))) => {
-                    let stream_id = stream.id();
-                    self.streams.insert(
-                        (conn_id, stream_id),
-                        StreamState {
-                            stream,
-                            pending_rx: VecDeque::new(),
-                        },
-                    );
-                    Ok(Some(stream_id))
-                }
-                Poll::Ready(Ok(None)) | Poll::Pending => Ok(None),
-                Poll::Ready(Err(error)) => Err(format!("s2n accept stream: {error:?}")),
-            }
-        }
-
-        fn stream_send(
-            &mut self,
-            conn_id: u64,
-            stream_id: u64,
-            data: &[u8],
-            now_us: u64,
-        ) -> Result<usize, String> {
-            if !(self.imported_zero_rtt && self.connections.contains_key(&conn_id)) {
-                self.drive_all(now_us)?;
-            }
-            let len = {
-                let stream = self.stream_mut(conn_id, stream_id)?;
-                let ready = with_context(|cx| stream.stream.poll_send_ready(cx));
-                let capacity = match ready {
-                    Poll::Ready(Ok(capacity)) => capacity,
-                    Poll::Ready(Err(error)) => {
-                        return Err(format!("s2n stream send ready: {error:?}"));
-                    }
-                    Poll::Pending => return Ok(0),
-                };
-                let len = capacity.min(data.len());
-                if len == 0 {
-                    return Ok(0);
-                }
-                stream
-                    .stream
-                    .send_data(Bytes::copy_from_slice(&data[..len]))
-                    .map_err(|e| format!("s2n stream send: {e:?}"))?;
-                len
-            };
-            self.drive_all(now_us)?;
-            Ok(len)
-        }
-
-        fn stream_recv(
-            &mut self,
-            conn_id: u64,
-            stream_id: u64,
-            out: &mut [u8],
-            now_us: u64,
-        ) -> Result<(usize, bool), String> {
-            self.drive_all(now_us)?;
-            let stream = self.stream_mut(conn_id, stream_id)?;
-            if let Some(mut pending) = stream.pending_rx.pop_front() {
-                let len = pending.len().min(out.len());
-                out[..len].copy_from_slice(&pending[..len]);
-                if len < pending.len() {
-                    let rest = pending.split_off(len);
-                    stream.pending_rx.push_front(rest);
-                }
-                return Ok((len, false));
-            }
-
-            match with_context(|cx| stream.stream.poll_receive(cx)) {
-                Poll::Ready(Ok(Some(mut chunk))) => {
-                    let len = chunk.len().min(out.len());
-                    out[..len].copy_from_slice(&chunk[..len]);
-                    if len < chunk.len() {
-                        let rest = chunk.split_off(len);
-                        stream.pending_rx.push_back(rest);
-                    }
-                    Ok((len, false))
-                }
-                Poll::Ready(Ok(None)) => Ok((0, true)),
-                Poll::Ready(Err(error)) => Err(format!("s2n stream recv: {error:?}")),
-                Poll::Pending => Ok((0, false)),
-            }
-        }
-
-        fn stream_finish(
-            &mut self,
-            conn_id: u64,
-            stream_id: u64,
-            now_us: u64,
-        ) -> Result<(), String> {
-            let stream = self.stream_mut(conn_id, stream_id)?;
-            stream
-                .stream
-                .finish()
-                .map_err(|e| format!("s2n stream finish: {e:?}"))?;
-            self.drive_all(now_us)
-        }
-
-        fn datagram_send(
-            &mut self,
-            conn_id: u64,
-            data: &[u8],
-            _now_us: u64,
-        ) -> Result<bool, String> {
-            let conn = self
-                .connections
-                .get_mut(&conn_id)
-                .ok_or_else(|| format!("unknown s2n connection {conn_id}"))?;
-            let mut payload = Bytes::copy_from_slice(data);
-            let send = conn
-                .handle
-                .datagram_mut(|sender: &mut s2n_datagram::default::Sender| {
-                    with_context(|cx| sender.poll_send_datagram(&mut payload, cx))
-                })
-                .map_err(|e| format!("s2n datagram send query: {e:?}"))?;
-            match send {
-                Poll::Ready(Ok(())) => Ok(true),
-                Poll::Pending => Ok(false),
-                Poll::Ready(Err(error)) => Err(format!("s2n datagram send: {error:?}")),
-            }
-        }
-
-        fn datagram_recv(
-            &mut self,
-            conn_id: u64,
-            out: &mut [u8],
-            _now_us: u64,
-        ) -> Result<Option<usize>, String> {
-            let conn = self
-                .connections
-                .get_mut(&conn_id)
-                .ok_or_else(|| format!("unknown s2n connection {conn_id}"))?;
-            let datagram = conn
-                .handle
-                .datagram_mut(|receiver: &mut s2n_datagram::default::Receiver| {
-                    receiver.recv_datagram()
-                })
-                .map_err(|e| format!("s2n datagram recv query: {e:?}"))?;
-            let Some(datagram) = datagram else {
-                return Ok(None);
-            };
-            if datagram.len() > out.len() {
-                return Err(format!(
-                    "s2n datagram recv buffer too small: {} > {}",
-                    datagram.len(),
-                    out.len()
-                ));
-            }
-            let len = datagram.len();
-            out[..len].copy_from_slice(&datagram);
-            Ok(Some(len))
-        }
-    }
-
-    fn raw_waker() -> RawWaker {
-        fn clone(_: *const ()) -> RawWaker {
-            raw_waker()
-        }
-        fn wake(_: *const ()) {}
-        fn wake_by_ref(_: *const ()) {}
-        fn drop(_: *const ()) {}
-        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, wake, wake_by_ref, drop);
-        RawWaker::new(ptr::null(), &VTABLE)
-    }
-
-    fn with_context<T>(f: impl FnOnce(&mut Context<'_>) -> T) -> T {
-        let waker = unsafe { Waker::from_raw(raw_waker()) };
-        let mut context = Context::from_waker(&waker);
-        f(&mut context)
-    }
-}
-
 #[no_mangle]
 pub extern "C" fn qpf_engine_new(config: *const QpfConfig) -> *mut qpf_engine_t {
     match ffi_result(|| {
         let config = unsafe { config.as_ref() }.ok_or_else(|| "null config".to_string())?;
         let engine = match config.library {
-            QPF_LIBRARY_QUINN => Engine::Quinn(quinn_engine::QuinnEngine::new(config)?),
             QPF_LIBRARY_NOQ => Engine::Noq(noq_engine::NoqEngine::new(config)?),
-            QPF_LIBRARY_NEQO => Engine::Neqo(neqo_engine::NeqoEngine::new(config)?),
-            QPF_LIBRARY_S2N => Engine::S2n(s2n_engine::S2nEngine::new(config)?),
             other => return Err(format!("unknown rust packet library {other}")),
         };
         Ok(Box::into_raw(Box::new(qpf_engine_t { engine })))

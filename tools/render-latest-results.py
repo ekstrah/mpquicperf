@@ -7,16 +7,8 @@ from pathlib import Path
 
 
 LIBRARY_NAMES = {
-    "lsperf": "LSQUIC",
-    "mvfstperf": "mvfst",
-    "neqoperf": "Neqo",
-    "ngtcp2perf": "ngtcp2",
     "noqperf": "noq",
     "picoperf": "picoquic",
-    "quicheperf": "quiche",
-    "quiczigperf": "quic-zig",
-    "quinnperf": "Quinn",
-    "s2nperf": "s2n-quic",
     "tquicperf": "TQUIC",
     "xquicperf": "XQUIC",
 }

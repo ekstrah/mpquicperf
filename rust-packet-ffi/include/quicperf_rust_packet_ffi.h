@@ -11,10 +11,7 @@ extern "C" {
 typedef struct qpf_engine_t qpf_engine_t;
 
 enum {
-  QPF_LIBRARY_QUINN = 1,
   QPF_LIBRARY_NOQ = 2,
-  QPF_LIBRARY_NEQO = 3,
-  QPF_LIBRARY_S2N = 4,
 };
 
 typedef struct qpf_addr_t {

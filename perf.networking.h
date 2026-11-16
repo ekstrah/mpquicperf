@@ -101,7 +101,7 @@ public:
     return (T *)address6;
   }
 
-  UDPSocket(uint16_t port)
+  UDPSocket(const struct in6_addr& localIp, uint16_t port)
   {
     fd = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
     if (fd < 0)
@@ -110,8 +110,9 @@ public:
       abort();
     }
 
-    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const uint32_t[]) {static_cast<uint32_t>(benchmarkConnectionWindow)}, sizeof(uint32_t));
-    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const uint32_t[]) {static_cast<uint32_t>(benchmarkConnectionWindow)}, sizeof(uint32_t));
+    const uint32_t socketBufferBytes = static_cast<uint32_t>(benchmarkConnectionWindow);
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &socketBufferBytes, sizeof(socketBufferBytes));
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &socketBufferBytes, sizeof(socketBufferBytes));
 #ifdef UDP_GRO
     if (benchmarkUdpGroEnabled())
     {
@@ -127,7 +128,7 @@ public:
     address6->sin6_family = AF_INET6;
     address6->sin6_flowinfo = 0;
     address6->sin6_port = htons(port);
-    address6->sin6_addr = localAddress;
+    address6->sin6_addr = localIp;
 
     if (bind(fd, (struct sockaddr *)address6, addressLen) != 0)
     {
@@ -165,6 +166,7 @@ struct UDPContext {
   size_t iov_capacity;
   void *iov_storage;
   uint16_t udp_segment_size;
+  uint16_t path;
   alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(uint16_t))];
 
   UDPContext()
@@ -180,6 +182,7 @@ struct UDPContext {
     msg_hdr.msg_iovlen = 1;
     iov_capacity = MAX_IPV6_UDP_PACKET_SIZE;
     udp_segment_size = 0;
+    path = 0;
 
     // add the interface to every message
 
@@ -263,6 +266,7 @@ struct UDPContext {
   void reset(void)
   {
     msg_len = 0;
+    path = 0;
     msg_hdr.msg_namelen = sizeof(struct sockaddr_storage);
     msg_hdr.msg_iov[0].iov_base = iov_storage;
     clearUdpSegmentSize();
@@ -384,6 +388,7 @@ struct UDPContext {
     msg_hdr.msg_namelen = source.msg_hdr.msg_namelen;
     memcpy(buffer(), source.msg_hdr.msg_iov[0].iov_base, sourceLength);
     setLength(sourceLength);
+    path = source.path;
     if (source.udp_segment_size != 0)
     {
       setUdpSegmentSize(source.udp_segment_size);
@@ -425,6 +430,7 @@ struct MultiUDPContext {
 
   MultiUDPContext()
   {
+    count = batchSize; // reset every slot once
     reset();
   }
 
@@ -438,17 +444,19 @@ struct MultiUDPContext {
     return (count == batchSize);
   }
 
+  // Slots from count on are already reset: packets are only written at
+  // msgs[count], and the filters below reset the slots they release.
   void reset(void)
   {
+    for (uint16_t i = 0; i < count; i++)
+    {
+      msgs[i].reset();
+    }
+
     count = 0;
     sendsInFlight = 0;
     udpPacketsInFlight = 0;
     sendErrorsInFlight = 0;
-
-    for (auto i = 0; i < batchSize; i++)
-    {
-      msgs[i].reset();
-    }
   }
 
   void filterDroppedPackets(bool (*shouldDrop)(void *), void *opaque)
@@ -504,6 +512,7 @@ struct MultiUDPContext {
                msgs[read].length() == segmentSize &&
                current.length() + segmentSize <= MAX_IPV6_UDP_GSO_BUFFER_SIZE &&
                current.length() + segmentSize <= MAX_IPV6_UDP_GSO_PAYLOAD_SIZE &&
+               current.path == msgs[read].path &&
                current.sameAddressAs(msgs[read]))
         {
           current.appendPayloadFrom(msgs[read]);
@@ -548,17 +557,16 @@ struct Timeout {
   }
 };
 
+struct NetworkPathEndpoint {
+  struct in6_addr address;
+  uint16_t port;
+};
+
 template <Mode mode>
 class NetworkHub {
 private:
 
   constexpr static bool usesIouring = mode & Mode::iouring;
-  constexpr static bool preserveIouringLossSendOrder =
-#ifdef QUICZIGPERF
-      true;
-#else
-      false;
-#endif
   constexpr static uint16_t iouringBufferGroup = 7;
   constexpr static uint32_t defaultIouringRecvBufferCount = 1024;
   constexpr static uint32_t lifecycleIouringRecvBufferCount = 64;
@@ -574,6 +582,7 @@ private:
   constexpr static size_t iouringRecvBufferSize = sizeof(struct io_uring_recvmsg_out) + sizeof(struct sockaddr_storage) + iouringRecvControlSize + MAX_IPV6_UDP_GSO_BUFFER_SIZE;
 
   struct io_uring ring;
+  std::vector<std::unique_ptr<UDPSocket>> sockets; // one per path, index = path
 
   void setCallbackData(struct io_uring_sqe *sqe, uint8_t op, void *data)
   {
@@ -581,13 +590,14 @@ private:
   }
 
   MultiUDPContext recvContext; // for syscall recv-ing
+  std::vector<struct pollfd> recvPollFds; // syscall: one per path
   Timeout recvTimeout;
   struct io_uring_buf_ring *iouringRecvRing = nullptr;
   std::vector<void *> iouringRecvBuffers;
   struct msghdr iouringRecvMsg = {};
   UDPContext iouringRecvView;
   UDPContext splitRecvView;
-  bool iouringRecvArmed = false;
+  std::vector<uint8_t> iouringRecvArmed; // per path
   int iouringRecvRingMask = 0;
   uint64_t impairmentPacketOrdinal = 0;
   uint64_t iouringSendErrorLogs = 0;
@@ -601,6 +611,7 @@ private:
     socklen_t addressLen = 0;
     std::vector<uint8_t> payload;
     uint16_t groSegmentSize = 0;
+    uint16_t path = 0;
   };
 
   std::deque<PendingIouringRecvPacket> pendingIouringRecvPackets;
@@ -690,24 +701,35 @@ private:
     io_uring_buf_ring_advance(iouringRecvRing, 1);
   }
 
-  void armIouringRecv(void)
+  // Arms a multishot receive on every path that lacks one. Returns whether any
+  // receive was armed. The fixed-file index and the callback data are the path.
+  bool armIouringRecv(void)
   {
-    if (iouringRecvArmed)
+    bool armed = false;
+    for (uint16_t path = 0; path < iouringRecvArmed.size(); ++path)
     {
-      return;
-    }
+      if (!iouringRecvArmed[path])
+      {
+        struct io_uring_sqe *sqe = io_uring_get_sqe(&ring);
+        if (sqe == nullptr)
+        {
+          failIouringSetup("get_recv_sqe", -ENOMEM);
+        }
 
-    struct io_uring_sqe *sqe = io_uring_get_sqe(&ring);
-    if (sqe == nullptr)
-    {
-      failIouringSetup("get_recv_sqe", -ENOMEM);
+        io_uring_prep_recvmsg_multishot(sqe, path, &iouringRecvMsg, 0);
+        sqe->flags |= IOSQE_FIXED_FILE | IOSQE_BUFFER_SELECT;
+        sqe->buf_group = iouringBufferGroup;
+        setCallbackData(sqe, IORING_OP_RECVMSG, reinterpret_cast<void *>(static_cast<uintptr_t>(path)));
+        iouringRecvArmed[path] = 1;
+        armed = true;
+      }
     }
+    return armed;
+  }
 
-    io_uring_prep_recvmsg_multishot(sqe, 0, &iouringRecvMsg, 0);
-    sqe->flags |= IOSQE_FIXED_FILE | IOSQE_BUFFER_SELECT;
-    sqe->buf_group = iouringBufferGroup;
-    setCallbackData(sqe, IORING_OP_RECVMSG, nullptr);
-    iouringRecvArmed = true;
+  static uint16_t recvPathFromCallback(void *callbackData)
+  {
+    return static_cast<uint16_t>(reinterpret_cast<uintptr_t>(callbackData));
   }
 
   uint16_t iouringGroSegmentSize(struct io_uring_recvmsg_out *out)
@@ -728,9 +750,10 @@ private:
   }
 
   template <typename Consumer>
-  void deliverReceivedPacket(UDPContext& view, const struct sockaddr *sourceAddress, socklen_t sourceAddressLen,
+  void deliverReceivedPacket(UDPContext& view, uint16_t path, const struct sockaddr *sourceAddress, socklen_t sourceAddressLen,
                              void *payload, size_t payloadLength, uint16_t groSegmentSize, Consumer& msgConsumer)
   {
+    view.path = path;
     if (groSegmentSize == 0 || payloadLength <= groSegmentSize)
     {
       view.setExternalView(sourceAddress, sourceAddressLen, payload, payloadLength);
@@ -751,12 +774,52 @@ private:
     benchmarkRecordUdpPacketsReceived(delivered);
   }
 
+  // recvmmsg on one path socket, delivering each received packet with its path.
+  // Returns the recvmmsg result; errno is left as recvmmsg set it.
+  template <typename Consumer>
+  int recvBatchFromPath(uint16_t path, int flags, Consumer& msgConsumer)
+  {
+    for (uint16_t i = 0; i < MultiUDPContext::batchSize; ++i)
+    {
+      recvContext.msgs[i].ensureCapacity(MAX_IPV6_UDP_GSO_BUFFER_SIZE);
+      recvContext.msgs[i].setLength(MAX_IPV6_UDP_GSO_BUFFER_SIZE);
+      recvContext.msgs[i].enableRecvControl();
+    }
+
+    std::array<struct mmsghdr, MultiUDPContext::batchSize> recvHeaders = {};
+    for (uint16_t i = 0; i < MultiUDPContext::batchSize; ++i)
+    {
+      recvHeaders[i].msg_hdr = recvContext.msgs[i].msg_hdr;
+    }
+
+    int result = recvmmsg(sockets[path]->fd, recvHeaders.data(), MultiUDPContext::batchSize, flags, NULL);
+
+    for (int i = 0; i < result; i++)
+    {
+      UDPContext *packet = &recvContext.msgs[i];
+      packet->msg_hdr.msg_namelen = recvHeaders[i].msg_hdr.msg_namelen;
+      packet->msg_hdr.msg_controllen = recvHeaders[i].msg_hdr.msg_controllen;
+      packet->msg_hdr.msg_flags = recvHeaders[i].msg_hdr.msg_flags;
+      packet->msg_len = recvHeaders[i].msg_len;
+      deliverReceivedPacket(splitRecvView,
+                            path,
+                            packet->address(),
+                            packet->msg_hdr.msg_namelen,
+                            packet->buffer(),
+                            packet->msg_len,
+                            packet->receivedGroSegmentSize(),
+                            msgConsumer);
+      packet->reset();
+    }
+    return result;
+  }
+
   template <typename Handler>
-  bool consumeIouringRecvCqe(struct io_uring_cqe *cqe, Handler&& handler)
+  bool consumeIouringRecvCqe(struct io_uring_cqe *cqe, uint16_t path, Handler&& handler)
   {
     if ((cqe->flags & IORING_CQE_F_MORE) == 0)
     {
-      iouringRecvArmed = false;
+      iouringRecvArmed[path] = 0;
     }
 
     if ((cqe->flags & IORING_CQE_F_BUFFER) == 0)
@@ -791,14 +854,15 @@ private:
   }
 
   template <typename Consumer>
-  bool handleIouringRecvCqe(struct io_uring_cqe *cqe, Consumer& msgConsumer)
+  bool handleIouringRecvCqe(struct io_uring_cqe *cqe, uint16_t path, Consumer& msgConsumer)
   {
-    return consumeIouringRecvCqe(cqe, [&](const struct sockaddr *sourceAddress,
+    return consumeIouringRecvCqe(cqe, path, [&](const struct sockaddr *sourceAddress,
                                           socklen_t sourceAddressLen,
                                           void *payload,
                                           size_t payloadLength,
                                           uint16_t groSegmentSize) {
       deliverReceivedPacket(iouringRecvView,
+                            path,
                             sourceAddress,
                             sourceAddressLen,
                             payload,
@@ -808,13 +872,13 @@ private:
     });
   }
 
-  void queueIouringRecvCqe(struct io_uring_cqe *cqe)
+  void queueIouringRecvCqe(struct io_uring_cqe *cqe, uint16_t path)
   {
     if (pendingIouringRecvPackets.size() >= iouringMaxPendingRecvPackets)
     {
       return;
     }
-    consumeIouringRecvCqe(cqe, [&](const struct sockaddr *sourceAddress,
+    consumeIouringRecvCqe(cqe, path, [&](const struct sockaddr *sourceAddress,
                                    socklen_t sourceAddressLen,
                                    void *payload,
                                    size_t payloadLength,
@@ -825,6 +889,7 @@ private:
       packet.payload.resize(payloadLength);
       memcpy(packet.payload.data(), payload, payloadLength);
       packet.groSegmentSize = groSegmentSize;
+      packet.path = path;
     });
   }
 
@@ -839,6 +904,7 @@ private:
       PendingIouringRecvPacket packet = std::move(pendingIouringRecvPackets.front());
       pendingIouringRecvPackets.pop_front();
       deliverReceivedPacket(splitRecvView,
+                            packet.path,
                             reinterpret_cast<const struct sockaddr *>(&packet.address),
                             packet.addressLen,
                             packet.payload.data(),
@@ -886,8 +952,17 @@ public:
 
   alignas(64) uint8_t junk[benchmarkAppChunkSize];
 
-  UDPSocket socket;
   Pool<MultiUDPContext> sendPool;
+
+  UDPSocket& socket(uint16_t path = 0)
+  {
+    return *sockets[path];
+  }
+
+  uint16_t pathCount(void) const
+  {
+    return static_cast<uint16_t>(sockets.size());
+  }
 
   uint32_t debugSendPoolAvailable(void)
   {
@@ -940,11 +1015,22 @@ public:
     }
   }
 
-  NetworkHub(uint16_t port)
+  // One UDP socket per path; path i is bound to endpoints[i].
+  explicit NetworkHub(const std::vector<NetworkPathEndpoint>& endpoints)
       : recvTimeout(),
-        socket(port),
         sendPool(50)
   {
+    if (endpoints.empty() || endpoints.size() > UINT16_MAX)
+    {
+      fprintf(stderr, "quicperf_network_paths_invalid count=%zu\n", endpoints.size());
+      abort();
+    }
+    for (const NetworkPathEndpoint& endpoint : endpoints)
+    {
+      sockets.emplace_back(std::make_unique<UDPSocket>(endpoint.address, endpoint.port));
+      recvPollFds.push_back({.fd = sockets.back()->fd, .events = POLLIN, .revents = 0});
+    }
+
     if constexpr (mode & Mode::server)
     {
       RAND_bytes(junk, sizeof(junk));
@@ -952,10 +1038,15 @@ public:
 
     if constexpr (usesIouring)
     {
-      int flags = fcntl(socket.fd, F_GETFL, 0);
-      if (flags >= 0)
+      std::vector<int> fds;
+      for (const auto& pathSocket : sockets)
       {
-        fcntl(socket.fd, F_SETFL, flags | O_NONBLOCK);
+        int flags = fcntl(pathSocket->fd, F_GETFL, 0);
+        if (flags >= 0)
+        {
+          fcntl(pathSocket->fd, F_SETFL, flags | O_NONBLOCK);
+        }
+        fds.push_back(pathSocket->fd);
       }
 
       struct io_uring_params params = {};
@@ -968,12 +1059,13 @@ public:
         failIouringSetup("queue_init", result);
       }
 
-      result = io_uring_register_files(&ring, &socket.fd, 1);
+      result = io_uring_register_files(&ring, fds.data(), static_cast<unsigned>(fds.size()));
       if (result < 0)
       {
         failIouringSetup("register_files", result);
       }
 
+      iouringRecvArmed.assign(sockets.size(), 0);
       setupIouringRecvRing();
       armIouringRecv();
       io_uring_submit(&ring);
@@ -981,8 +1073,16 @@ public:
 
     if constexpr (mode & Mode::server)
     {
-      listen(socket.fd, SOMAXCONN);
+      for (const auto& pathSocket : sockets)
+      {
+        listen(pathSocket->fd, SOMAXCONN);
+      }
     }
+  }
+
+  explicit NetworkHub(uint16_t port)
+      : NetworkHub(std::vector<NetworkPathEndpoint>{{localAddress, port}})
+  {
   }
 
   ~NetworkHub()
@@ -1004,7 +1104,10 @@ public:
       io_uring_queue_exit(&ring);
     }
 
-    close(socket.fd);
+    for (const auto& pathSocket : sockets)
+    {
+      close(pathSocket->fd);
+    }
   }
 
   bool shouldDropBenchmarkPacket(void)
@@ -1027,7 +1130,16 @@ public:
     return static_cast<NetworkHub *>(opaque)->shouldDropBenchmarkPacket();
   }
 
-  void sendBatch(MultiUDPContext *packets)
+  [[noreturn]] void failInvalidSendPath(uint16_t path)
+  {
+    fprintf(stderr, "quicperf_send_path_invalid path=%u paths=%zu\n", static_cast<unsigned>(path), sockets.size());
+    abort();
+  }
+
+  // Kept inline: adapters call it once per small batch, and without the hint
+  // GCC 13 stops inlining it once it handles several paths (xquicperf
+  // syscall download loses about 3%).
+  [[gnu::always_inline]] inline void sendBatch(MultiUDPContext *packets)
   {
     if (benchmarkIsLossRecovery())
     {
@@ -1046,8 +1158,19 @@ public:
       uint16_t sent = 0;
       while (sent < packets->count)
       {
+        // One sendmmsg per run of consecutive messages on the same path.
+        const uint16_t path = packets->msgs[sent].path;
+        if (unlikely(path >= sockets.size()))
+        {
+          failInvalidSendPath(path);
+        }
+        uint16_t runEnd = sent + 1;
+        while (runEnd < packets->count && packets->msgs[runEnd].path == path)
+        {
+          ++runEnd;
+        }
         benchmarkRecordUdpSendSyscalls(1);
-        int result = sendmmsg(socket.fd, reinterpret_cast<struct mmsghdr *>(packets->msgs + sent), packets->count - sent, 0);
+        int result = sendmmsg(sockets[path]->fd, reinterpret_cast<struct mmsghdr *>(packets->msgs + sent), runEnd - sent, 0);
         if (result <= 0)
         {
           break;
@@ -1069,14 +1192,16 @@ public:
       struct io_uring_sqe *sqe;
       packets->sendsInFlight = 0;
 
-      uint16_t submitCount = packets->count;
-
       // printf("(A) sqe space left = %ld\n", *(ring.sq.kring_entries) - io_uring_sq_ready(&ring));
 
-      for (uint16_t i = 0, submitted = 0; i < packets->count; i++)
+      for (uint16_t i = 0; i < packets->count; i++)
       {
-        ++submitted;
         struct msghdr& msg = packets->msgs[i].msg_hdr;
+        const uint16_t path = packets->msgs[i].path;
+        if (unlikely(path >= sockets.size()))
+        {
+          failInvalidSendPath(path);
+        }
 
         sqe = io_uring_get_sqe(&ring);
         if (sqe == nullptr)
@@ -1088,13 +1213,8 @@ public:
         {
           failIouringSetup("get_send_sqe", -ENOMEM);
         }
-        io_uring_prep_sendmsg(sqe, 0, &msg, 0);
-        unsigned int flags = IOSQE_FIXED_FILE;
-        if (benchmarkIsLossRecovery() && preserveIouringLossSendOrder && submitted < submitCount)
-        {
-          flags |= IOSQE_IO_LINK;
-        }
-        io_uring_sqe_set_flags(sqe, flags);
+        io_uring_prep_sendmsg(sqe, path, &msg, 0);
+        io_uring_sqe_set_flags(sqe, IOSQE_FIXED_FILE);
         setCallbackData(sqe, IORING_OP_SENDMSG, packets);
         ++packets->sendsInFlight;
         packets->udpPacketsInFlight += packets->msgs[i].udpPacketCount();
@@ -1115,10 +1235,7 @@ public:
   {
     if constexpr (usesIouring)
     {
-      if (!iouringRecvArmed)
-      {
-        armIouringRecv();
-      }
+      armIouringRecv();
       if (io_uring_sq_ready(&ring) > 0)
       {
         const bool hasPendingSend = iouringPendingSendSqes > 0;
@@ -1171,7 +1288,7 @@ public:
             {
               break;
             }
-            queueIouringRecvCqe(cqe);
+            queueIouringRecvCqe(cqe, recvPathFromCallback(callbackBuffer));
           }
           ++count;
         }
@@ -1180,9 +1297,8 @@ public:
           break;
         }
         io_uring_cq_advance(&ring, count);
-        if (!iouringRecvArmed)
+        if (armIouringRecv())
         {
-          armIouringRecv();
           flush();
         }
       }
@@ -1195,16 +1311,11 @@ public:
     benchmarkRecordUdpRecvPoll();
     if constexpr (mode & Mode::syscall)
     {
-      int flags = MSG_WAITFORONE;
-      if (timeoutus <= 0)
+      const int flags = MSG_WAITFORONE | MSG_DONTWAIT;
+      if (timeoutus > 0)
       {
-        flags |= MSG_DONTWAIT;
-      }
-      else
-      {
-        struct pollfd pfd = {.fd = socket.fd, .events = POLLIN, .revents = 0};
         int timeoutMs = static_cast<int>((timeoutus + 999) / 1000);
-        int ready = poll(&pfd, 1, timeoutMs);
+        int ready = poll(recvPollFds.data(), recvPollFds.size(), timeoutMs);
         if (ready == 0)
         {
           return true;
@@ -1217,48 +1328,28 @@ public:
           }
           return false;
         }
-        flags |= MSG_DONTWAIT;
       }
 
-      for (uint16_t i = 0; i < MultiUDPContext::batchSize; ++i)
+      bool received = false;
+      bool failed = false;
+      for (uint16_t path = 0; path < sockets.size(); ++path)
       {
-        recvContext.msgs[i].ensureCapacity(MAX_IPV6_UDP_GSO_BUFFER_SIZE);
-        recvContext.msgs[i].setLength(MAX_IPV6_UDP_GSO_BUFFER_SIZE);
-        recvContext.msgs[i].enableRecvControl();
-      }
-
-      std::array<struct mmsghdr, MultiUDPContext::batchSize> recvHeaders = {};
-      for (uint16_t i = 0; i < MultiUDPContext::batchSize; ++i)
-      {
-        recvHeaders[i].msg_hdr = recvContext.msgs[i].msg_hdr;
-      }
-
-      int result = recvmmsg(socket.fd, recvHeaders.data(), MultiUDPContext::batchSize, flags, NULL);
-
-      if (result < 0)
-      {
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        if (timeoutus > 0 && recvPollFds[path].revents == 0)
         {
-          return timeoutus <= 0;
+          continue;
         }
-        return false;
+        if (recvBatchFromPath(path, flags, msgConsumer) >= 0)
+        {
+          received = true;
+        }
+        else if (errno != EAGAIN && errno != EWOULDBLOCK)
+        {
+          failed = true;
+        }
       }
-
-      for (auto i = 0; i < result; i++)
+      if (!received && !failed)
       {
-        UDPContext *packet = &recvContext.msgs[i];
-        packet->msg_hdr.msg_namelen = recvHeaders[i].msg_hdr.msg_namelen;
-        packet->msg_hdr.msg_controllen = recvHeaders[i].msg_hdr.msg_controllen;
-        packet->msg_hdr.msg_flags = recvHeaders[i].msg_hdr.msg_flags;
-        packet->msg_len = recvHeaders[i].msg_len;
-        deliverReceivedPacket(splitRecvView,
-                              packet->address(),
-                              packet->msg_hdr.msg_namelen,
-                              packet->buffer(),
-                              packet->msg_len,
-                              packet->receivedGroSegmentSize(),
-                              msgConsumer);
-        packet->reset();
+        return timeoutus <= 0;
       }
     }
     else
@@ -1324,7 +1415,7 @@ public:
           {
             case IORING_OP_RECVMSG:
               {
-                const bool recvDelivered = handleIouringRecvCqe(cqe, msgConsumer);
+                const bool recvDelivered = handleIouringRecvCqe(cqe, recvPathFromCallback(callbackBuffer), msgConsumer);
                 if (recvDelivered)
                 {
                   ++deliveredRecvCqes;
@@ -1363,9 +1454,8 @@ public:
         io_uring_cq_advance(&ring, count);
         if constexpr (usesIouring)
         {
-          if (!iouringRecvArmed)
+          if (armIouringRecv())
           {
-            armIouringRecv();
             io_uring_submit(&ring);
           }
         }

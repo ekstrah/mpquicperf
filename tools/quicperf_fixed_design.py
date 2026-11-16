@@ -16,7 +16,6 @@ from typing import Iterable
 
 from quicperf_stats import RowStats, Sample, StatsConfig, format_float, metric_higher_is_better, row_stats, scenario_metric_name
 
-
 DURATION_SCENARIOS = {
     "download",
     "upload",
@@ -75,8 +74,6 @@ BENCHMARK_FINGERPRINT_PATTERNS = (
     "tools/run-benchmarks.sh",
     "tools/run-fixed-publication-suite.py",
     "tools/run-saturation-scout.py",
-    "zig-packet-ffi/build.zig.zon",
-    "zig-packet-ffi/src/**/*.zig",
 )
 
 PLAN_FIELDS = [
@@ -101,7 +98,6 @@ PLAN_FIELDS = [
     "selected_threads",
     "best_threads",
 ]
-
 
 @dataclass(frozen=True)
 class PlanRow:
@@ -154,7 +150,6 @@ class PlanRow:
     def group(self) -> tuple[str, str, str, str]:
         return (self.binary, self.scenario, self.network, self.path_profile)
 
-
 @dataclass(frozen=True)
 class ScoutPoint:
     binary: str
@@ -170,14 +165,12 @@ class ScoutPoint:
     out_dir: str = ""
     run_order: int = 0
 
-
 @dataclass(frozen=True)
 class ScoutSelection:
     status: str
     selected_threads: int
     best_threads: int
     reason: str
-
 
 @dataclass(frozen=True)
 class ScheduledRun:
@@ -187,10 +180,8 @@ class ScheduledRun:
     warmup: int
     order: int
 
-
 def split_words(value: str) -> list[str]:
     return [item for item in value.split() if item]
-
 
 def unique_preserve(items: Iterable[str]) -> list[str]:
     seen = set()
@@ -202,14 +193,11 @@ def unique_preserve(items: Iterable[str]) -> list[str]:
         out.append(item)
     return out
 
-
 def utc_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-
 def default_scout_cache_dir(root: Path) -> Path:
     return root / DEFAULT_SCOUT_CACHE_RELATIVE
-
 
 def scout_cache_scope(
     *,
@@ -235,7 +223,6 @@ def scout_cache_scope(
         "congestion_profile": congestion_profile,
     }
 
-
 def _fingerprint_files(root: Path) -> list[Path]:
     files: list[Path] = []
     seen = set()
@@ -249,7 +236,6 @@ def _fingerprint_files(root: Path) -> list[Path]:
             seen.add(rel)
             files.append(path)
     return sorted(files, key=lambda item: item.relative_to(root).as_posix())
-
 
 def benchmark_fingerprint(root: Path, scope: dict[str, object]) -> tuple[str, list[dict[str, str]]]:
     file_records: list[dict[str, str]] = []
@@ -268,13 +254,11 @@ def benchmark_fingerprint(root: Path, scope: dict[str, object]) -> tuple[str, li
         digest.update(b"\n")
     return digest.hexdigest(), file_records
 
-
 def load_scout_cache_metadata(cache_dir: Path) -> dict[str, object] | None:
     path = cache_dir / SCOUT_CACHE_METADATA
     if not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
-
 
 def validate_scout_cache(cache_dir: Path, fingerprint: str, scope: dict[str, object]) -> tuple[bool, str]:
     metadata = load_scout_cache_metadata(cache_dir)
@@ -296,7 +280,6 @@ def validate_scout_cache(cache_dir: Path, fingerprint: str, scope: dict[str, obj
     if any(row.status == "failed" for row in rows):
         return False, "failed_plan_rows"
     return True, "ok"
-
 
 def write_scout_cache(
     cache_dir: Path,
@@ -331,14 +314,12 @@ def write_scout_cache(
     }
     (cache_dir / SCOUT_CACHE_METADATA).write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-
 def materialize_scout_cache(cache_dir: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for name in (*SCOUT_CACHE_REQUIRED_FILES, *SCOUT_CACHE_OPTIONAL_FILES, SCOUT_CACHE_METADATA):
         src = cache_dir / name
         if src.exists():
             shutil.copyfile(src, out_dir / name)
-
 
 def write_environment_file(
     root: Path,
@@ -365,18 +346,15 @@ def write_environment_file(
             handle.write(f"{prefix} command={' '.join(command)}\n")
             handle.write(completed.stdout)
 
-
 def scenario_mode(scenario: str) -> str:
     if scenario in DURATION_SCENARIOS:
         return "duration"
     return "work"
 
-
 def default_duration_ms(scenario: str, path_profile: str) -> int:
     if path_profile != "loopback" or scenario == "loss_recovery":
         return DEFAULT_IMPAIRED_DURATION_MS
     return DEFAULT_LOOPBACK_DURATION_MS
-
 
 def default_timeout_sec(row: PlanRow) -> int:
     if row.timeout_sec > 0:
@@ -386,7 +364,6 @@ def default_timeout_sec(row: PlanRow) -> int:
     if row.scenario == "idle_footprint":
         return max(15, int(math.ceil((row.idle_hold_ms / 1000.0) * 2.0 + 10.0)))
     return 180
-
 
 def target_env(row: PlanRow) -> dict[str, str]:
     byte_units = row.target_bytes or row.work_units
@@ -412,7 +389,6 @@ def target_env(row: PlanRow) -> dict[str, str]:
         env["QUICPERF_SERVER_CONNECTIONS"] = str(row.client_threads * row.target_connections * multiplier)
     return env
 
-
 def scenario_bytes_env(scenario: str) -> str:
     if scenario == "multistream_download":
         return "QUICPERF_MULTISTREAM_DOWNLOAD_TEST_BYTES"
@@ -425,7 +401,6 @@ def scenario_bytes_env(scenario: str) -> str:
     if scenario == "loss_recovery":
         return "QUICPERF_LOSS_RECOVERY_TEST_BYTES"
     return "QUICPERF_TEST_BYTES"
-
 
 def plan_row_from_dict(row: dict[str, str]) -> PlanRow:
     def as_int(name: str, default: int = 0) -> int:
@@ -458,14 +433,12 @@ def plan_row_from_dict(row: dict[str, str]) -> PlanRow:
         best_threads=as_int("best_threads", 0),
     )
 
-
 def load_plan(path: Path) -> list[PlanRow]:
     with path.open(newline="", encoding="utf-8") as handle:
         rows = [plan_row_from_dict(row) for row in csv.DictReader(handle, delimiter="\t")]
     for row in rows:
         row.validate()
     return rows
-
 
 def write_plan(path: Path, rows: Iterable[PlanRow]) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
@@ -495,7 +468,6 @@ def write_plan(path: Path, rows: Iterable[PlanRow]) -> None:
                 "best_threads": row.best_threads or "",
             })
 
-
 def fixed_schedule(rows: list[PlanRow], seed: int) -> list[ScheduledRun]:
     runnable = [row for row in rows if row.status == "ok"]
     for row in runnable:
@@ -521,7 +493,6 @@ def fixed_schedule(rows: list[PlanRow], seed: int) -> list[ScheduledRun]:
                 )
             )
     return schedule
-
 
 def select_scout_threads(
     points: list[ScoutPoint],
@@ -564,7 +535,6 @@ def select_scout_threads(
             )
     return ScoutSelection("ok", fallback.threads, best.threads, f"within_{within_best:.3f}_of_best")
 
-
 def target_connections_for_duration(
     point: ScoutPoint | None,
     target_duration_ms: int,
@@ -576,7 +546,6 @@ def target_connections_for_duration(
     if max_total_connections > 0:
         total_connections = min(total_connections, float(max_total_connections))
     return max(1, int(math.ceil(total_connections / point.threads)))
-
 
 def audit_reason_is_noisy(reason: str) -> bool:
     if not reason:
@@ -591,7 +560,6 @@ def audit_reason_is_noisy(reason: str) -> bool:
         "severe_",
     )
     return any(item.startswith(noisy_prefixes) for item in reason.split(";") if item)
-
 
 def fixed_status(samples: list[Sample], stats: RowStats, required_samples: int) -> tuple[str, str, str, str]:
     bad = [sample for sample in samples if sample.phase != "warmup" and sample.status not in {"", "ok"}]
@@ -608,7 +576,6 @@ def fixed_status(samples: list[Sample], stats: RowStats, required_samples: int) 
         return "complete", "tail_insufficient", "publishable", stats.reason
     return "complete", "clean", "publishable", stats.reason
 
-
 def row_stats_config(row: PlanRow, bootstrap_iters: int, seed: int) -> StatsConfig:
     return StatsConfig(
         min_blocks=row.block_count,
@@ -621,7 +588,6 @@ def row_stats_config(row: PlanRow, bootstrap_iters: int, seed: int) -> StatsConf
         severe_high_variance_min_blocks=row.block_count + 1,
         severe_high_variance_min_samples=row.samples + 1,
     )
-
 
 def scout_point_from_samples(
     binary: str,
@@ -682,7 +648,6 @@ def scout_point_from_samples(
         return ScoutPoint(binary, scenario, network, path_profile, threads, "ok", "", metric, stats.median, stats.n, out_dir, run_order)
     terminal_status = "unsupported" if status == "unsupported" else "failed"
     return ScoutPoint(binary, scenario, network, path_profile, threads, terminal_status, reason or status or "no_samples", metric, 0.0, 0, out_dir, run_order)
-
 
 def format_status_row(row: PlanRow, stats: RowStats, measurement_status: str, audit_status: str, publication_status: str, reason: str) -> dict[str, str]:
     return {

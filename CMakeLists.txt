@@ -17,18 +17,11 @@ if(QUICPERF_LTO)
 endif()
 
 option(BUILD_PICOPERF "Build picoquic benchmark" ON)
-option(BUILD_LSPERF "Build LSQUIC benchmark" ON)
-option(BUILD_QUICHEPERF "Build quiche benchmark" ON)
-option(BUILD_NGTCP2PERF "Build ngtcp2 benchmark" ON)
 option(BUILD_TCPPERF "Build TCP+TLS benchmark" ON)
 option(BUILD_TQUICPERF "Build TQUIC benchmark" ON)
 option(BUILD_XQUICPERF "Build XQUIC benchmark" ON)
-option(BUILD_QUINNPERF "Build Quinn benchmark" ON)
 option(BUILD_NOQPERF "Build noq benchmark" ON)
-option(BUILD_NEQOPERF "Build Neqo benchmark" ON)
-option(BUILD_S2NPERF "Build s2n-quic benchmark" ON)
-option(BUILD_QUICZIGPERF "Build quic-zig benchmark" ON)
-option(BUILD_MVFSTPERF "Build mvfst benchmark" ON)
+option(BUILD_TESTING "Build the C++ unit tests" ON)
 
 add_custom_target(quicperf_audit_cpp_io_boundary ALL
   COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tools/audit-cpp-io-boundary.sh"
@@ -38,16 +31,6 @@ add_custom_target(quicperf_audit_cpp_io_boundary ALL
 )
 
 find_package(Threads REQUIRED)
-find_package(PkgConfig QUIET)
-
-if(PkgConfig_FOUND AND (BUILD_QUINNPERF OR BUILD_NOQPERF OR BUILD_NEQOPERF OR BUILD_S2NPERF))
-  pkg_check_modules(NSS QUIET IMPORTED_TARGET nss)
-  pkg_check_modules(NSPR QUIET IMPORTED_TARGET nspr)
-endif()
-
-if(BUILD_NEQOPERF AND (NOT TARGET PkgConfig::NSS OR NOT TARGET PkgConfig::NSPR))
-  message(FATAL_ERROR "BUILD_NEQOPERF requires pkg-config modules nss and nspr")
-endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/.depos.cmake")
 
@@ -65,24 +48,6 @@ if(BUILD_PICOPERF)
   quicperf_require_depofile(liburing)
 endif()
 
-if(BUILD_LSPERF)
-  quicperf_require_depofile(boringssl)
-  quicperf_require_depofile(zlib)
-  quicperf_require_depofile(lsquic)
-  quicperf_require_depofile(liburing)
-endif()
-
-if(BUILD_QUICHEPERF)
-  quicperf_require_depofile(quiche)
-  quicperf_require_depofile(liburing)
-endif()
-
-if(BUILD_NGTCP2PERF)
-  quicperf_require_depofile(boringssl)
-  quicperf_require_depofile(ngtcp2)
-  quicperf_require_depofile(liburing)
-endif()
-
 if(BUILD_TCPPERF)
   quicperf_require_depofile(boringssl)
 endif()
@@ -97,19 +62,13 @@ if(BUILD_XQUICPERF)
   quicperf_require_depofile(liburing)
 endif()
 
-if(BUILD_QUINNPERF OR BUILD_NOQPERF OR BUILD_NEQOPERF OR BUILD_S2NPERF)
+if(BUILD_NOQPERF)
   quicperf_require_depofile(boringssl)
   quicperf_require_depofile(liburing)
 endif()
 
-if(BUILD_QUICZIGPERF)
-  quicperf_require_depofile(quiczig)
+if(BUILD_TESTING)
   quicperf_require_depofile(boringssl)
-  quicperf_require_depofile(liburing)
-endif()
-
-if(BUILD_MVFSTPERF)
-  quicperf_require_depofile(mvfst)
   quicperf_require_depofile(liburing)
 endif()
 
@@ -142,22 +101,6 @@ if(BUILD_PICOPERF)
   target_link_libraries(picoperf PRIVATE dl)
 endif()
 
-if(BUILD_LSPERF)
-  quicperf_target(lsperf LSPERF)
-  depos_link(lsperf PRIVATE lsquic liburing)
-endif()
-
-if(BUILD_QUICHEPERF)
-  quicperf_target(quicheperf QUICHEPERF)
-  depos_link(quicheperf PRIVATE quiche liburing)
-  target_link_libraries(quicheperf PRIVATE dl)
-endif()
-
-if(BUILD_NGTCP2PERF)
-  quicperf_target(ngtcp2perf NGTCP2PERF)
-  depos_link(ngtcp2perf PRIVATE ngtcp2::crypto_boringssl liburing)
-endif()
-
 if(BUILD_TCPPERF)
   quicperf_target(tcpperf TCPPERF)
   depos_link(tcpperf PRIVATE boringssl)
@@ -175,7 +118,7 @@ if(BUILD_XQUICPERF)
   depos_link(xquicperf PRIVATE xquic::xquic liburing)
 endif()
 
-if(BUILD_QUINNPERF OR BUILD_NOQPERF OR BUILD_NEQOPERF OR BUILD_S2NPERF)
+if(BUILD_NOQPERF)
   find_program(CARGO_EXECUTABLE cargo REQUIRED)
   set(QUICPERF_RUST_PACKET_FFI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/rust-packet-ffi")
   set(QUICPERF_RUST_PACKET_FFI_LIB "${QUICPERF_RUST_PACKET_FFI_DIR}/target/release/libquicperf_rust_packet_ffi.a")
@@ -209,103 +152,35 @@ if(BUILD_QUINNPERF OR BUILD_NOQPERF OR BUILD_NEQOPERF OR BUILD_S2NPERF)
   add_dependencies(quicperf_rust_packet_ffi quicperf_rust_packet_ffi_build)
 endif()
 
-if(BUILD_QUICZIGPERF)
-  find_program(ZIG_EXECUTABLE zig HINTS "$ENV{HOME}/.local/zig/zig-x86_64-linux-0.16.0" REQUIRED)
-  get_target_property(QUICPERF_QUIC_ZIG_SOURCE_DIR quiczig::source::interface INTERFACE_INCLUDE_DIRECTORIES)
-  if(NOT QUICPERF_QUIC_ZIG_SOURCE_DIR)
-    message(FATAL_ERROR "BUILD_QUICZIGPERF requires quiczig::source from depofiles/quiczig.DepoFile")
-  endif()
-  list(GET QUICPERF_QUIC_ZIG_SOURCE_DIR 0 QUICPERF_QUIC_ZIG_SOURCE_DIR)
-
-  set(QUICPERF_ZIG_PACKET_FFI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/zig-packet-ffi")
-  set(QUICPERF_ZIG_PACKET_FFI_LIB "${QUICPERF_ZIG_PACKET_FFI_DIR}/zig-out/lib/libquicperf_zig_packet_ffi.a")
-  set(QUICPERF_ZIG_OPTIMIZE ReleaseFast)
-  set(QUICPERF_ZIG_NATIVE_ARGS)
-  if(QUICPERF_NATIVE)
-    list(APPEND QUICPERF_ZIG_NATIVE_ARGS -Dtarget=native-native -Dcpu=native)
-  endif()
-  add_custom_command(
-    OUTPUT "${QUICPERF_ZIG_PACKET_FFI_LIB}"
-    COMMAND ${CMAKE_COMMAND} -E env
-      "ZIG_GLOBAL_CACHE_DIR=${QUICPERF_ZIG_PACKET_FFI_DIR}/zig-global-cache"
-      "${ZIG_EXECUTABLE}" build
-        -Doptimize=${QUICPERF_ZIG_OPTIMIZE}
-        ${QUICPERF_ZIG_NATIVE_ARGS}
-        "-Dquic-src=${QUICPERF_QUIC_ZIG_SOURCE_DIR}"
-    WORKING_DIRECTORY "${QUICPERF_ZIG_PACKET_FFI_DIR}"
-    DEPENDS
-      "${QUICPERF_ZIG_PACKET_FFI_DIR}/build.zig"
-      "${QUICPERF_ZIG_PACKET_FFI_DIR}/build.zig.zon"
-      "${QUICPERF_ZIG_PACKET_FFI_DIR}/src/lib.zig"
-      "${QUICPERF_ZIG_PACKET_FFI_DIR}/include/quicperf_zig_packet_ffi.h"
-    VERBATIM
-  )
-  add_custom_target(quicperf_zig_packet_ffi_build DEPENDS "${QUICPERF_ZIG_PACKET_FFI_LIB}")
-  add_library(quicperf_zig_packet_ffi STATIC IMPORTED GLOBAL)
-  set_target_properties(quicperf_zig_packet_ffi PROPERTIES
-    IMPORTED_LOCATION "${QUICPERF_ZIG_PACKET_FFI_LIB}"
-    INTERFACE_INCLUDE_DIRECTORIES "${QUICPERF_ZIG_PACKET_FFI_DIR}/include"
-  )
-  add_dependencies(quicperf_zig_packet_ffi quicperf_zig_packet_ffi_build)
-endif()
-
 function(quicperf_rust_packet_target target_name compile_define)
   quicperf_target(${target_name} ${compile_define})
   add_dependencies(${target_name} quicperf_rust_packet_ffi_build)
   target_link_libraries(${target_name} PRIVATE quicperf_rust_packet_ffi dl pthread m)
-  if(TARGET PkgConfig::NSS)
-    target_link_libraries(${target_name} PRIVATE PkgConfig::NSS)
-  endif()
-  if(TARGET PkgConfig::NSPR)
-    target_link_libraries(${target_name} PRIVATE PkgConfig::NSPR)
-  endif()
   depos_link(${target_name} PRIVATE boringssl liburing)
 endfunction()
-
-if(BUILD_QUINNPERF)
-  quicperf_rust_packet_target(quinnperf QUINNPERF)
-endif()
 
 if(BUILD_NOQPERF)
   quicperf_rust_packet_target(noqperf NOQPERF)
 endif()
 
-if(BUILD_NEQOPERF)
-  quicperf_rust_packet_target(neqoperf NEQOPERF)
-endif()
-
-if(BUILD_S2NPERF)
-  quicperf_rust_packet_target(s2nperf S2NPERF)
-endif()
-
-if(BUILD_QUICZIGPERF)
-  quicperf_target(quiczigperf QUICZIGPERF)
-  add_dependencies(quiczigperf quicperf_zig_packet_ffi_build)
-  target_link_libraries(quiczigperf PRIVATE quicperf_zig_packet_ffi dl pthread m)
-  depos_link(quiczigperf PRIVATE boringssl liburing)
-endif()
-
-if(BUILD_MVFSTPERF)
-  quicperf_target(mvfstperf MVFSTPERF)
-  target_compile_definitions(mvfstperf PRIVATE GLOG_USE_GLOG_EXPORT)
-  depos_link(mvfstperf PRIVATE mvfst::mvfst liburing)
-  target_link_libraries(mvfstperf PRIVATE iberty unwind unwind-x86_64 aio stdc++)
+if(BUILD_TESTING)
+  enable_testing()
+  add_executable(networkhub_paths_test tests/networkhub_paths_test.cpp)
+  target_compile_features(networkhub_paths_test PRIVATE cxx_std_20)
+  # perf.benchmark.h defines static configuration this test does not use.
+  target_compile_options(networkhub_paths_test PRIVATE -Wall -Wextra -Wno-unused-parameter
+    -Wno-unused-variable -Wno-unused-function)
+  target_link_libraries(networkhub_paths_test PRIVATE Threads::Threads)
+  depos_link(networkhub_paths_test PRIVATE boringssl liburing)
+  add_test(NAME networkhub_paths COMMAND networkhub_paths_test)
 endif()
 
 set(QUICPERF_PRIMARY_BENCHMARK_TARGETS)
 foreach(QUICPERF_PRIMARY_TARGET IN ITEMS
-  ngtcp2perf
-  lsperf
   tquicperf
-  quicheperf
   picoperf
   xquicperf
-  quinnperf
-  s2nperf
-  neqoperf
   noqperf
-  quiczigperf
-  mvfstperf
 )
   if(TARGET "${QUICPERF_PRIMARY_TARGET}")
     list(APPEND QUICPERF_PRIMARY_BENCHMARK_TARGETS "${QUICPERF_PRIMARY_TARGET}")

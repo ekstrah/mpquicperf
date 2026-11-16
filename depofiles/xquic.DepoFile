@@ -1,5 +1,5 @@
 NAME xquic
-VERSION 1.9.2-quicperf1
+VERSION 1.9.2-quicperf2
 SYSTEM_LIBS ALLOW
 DEPENDS boringssl VERSION main-beddb58-pic
 SOURCE GIT https://github.com/alibaba/xquic.git 64b8df3ac3f64111eb9e00be1a952ba5b07144bb
@@ -10,6 +10,9 @@ CMAKE_DEFINE "SSL_LIB_PATH=${dep:boringssl}/lib/libssl.a;${dep:boringssl}/lib/li
 CMAKE_DEFINE XQC_ENABLE_TESTING=OFF
 CMAKE_DEFINE XQC_SUPPORT_SENDMMSG_BUILD=ON
 CMAKE_DEFINE XQC_ENABLE_BBR2=ON
+# GCC 13 false positive on xqc_tls_process_trans_param (peer_tp points into the
+# SSL object's buffer); XQUIC builds with -Werror. Diagnostic only, no codegen change.
+CMAKE_DEFINE CMAKE_C_FLAGS=-Wno-error=dangling-pointer
 CMAKE_BUILD_SH <<'EOF'
 python3 - <<'PY'
 import os

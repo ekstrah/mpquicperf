@@ -1,12 +1,6 @@
 #pragma once
 
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF)
 #include "quicperf_rust_packet_ffi.h"
-#endif
-
-#if defined(QUICZIGPERF)
-#include "quicperf_zig_packet_ffi.h"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -45,14 +39,12 @@ struct PacketStreamDebug {
   uint64_t connSendWindow = 0;
 };
 
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF)
 struct RustPacketAbi {
   using engine_t = qpf_engine_t;
   using config_t = qpf_config_t;
   using addr_t = qpf_addr_t;
 
   constexpr static const char *label = "rust packet ffi";
-  constexpr static bool is_zig = false;
 
   static const char *lastError(void)
   {
@@ -159,145 +151,6 @@ struct RustPacketAbi {
     config.library = libraryKind;
   }
 };
-#endif
-
-#if defined(QUICZIGPERF)
-struct ZigPacketAbi {
-  using engine_t = qzf_engine_t;
-  using config_t = qzf_config_t;
-  using addr_t = qzf_addr_t;
-
-  constexpr static const char *label = "zig packet ffi";
-  constexpr static bool is_zig = true;
-
-  static const char *lastError(void)
-  {
-    return qzf_last_error();
-  }
-  static engine_t *engineNew(config_t *config)
-  {
-    return qzf_engine_new(config);
-  }
-  static void engineFree(engine_t *engine)
-  {
-    qzf_engine_free(engine);
-  }
-  static int connect(engine_t *engine, const addr_t *remote, uint64_t nowUs, uint64_t *conn)
-  {
-    return qzf_engine_connect(engine, remote, nowUs, conn);
-  }
-  static int acceptConnection(engine_t *engine, uint64_t *conn)
-  {
-    return qzf_engine_accept_connection(engine, conn);
-  }
-  static int isConnected(engine_t *engine, uint64_t conn, uint64_t nowUs)
-  {
-    return qzf_engine_is_connected(engine, conn, nowUs);
-  }
-  static int receive(engine_t *engine, const addr_t *remote, uint8_t *data, size_t len, uint64_t nowUs)
-  {
-    return qzf_engine_receive(engine, remote, data, len, nowUs);
-  }
-  static int pollTransmit(engine_t *engine, addr_t *remote, uint8_t *data, size_t capacity, size_t *len, uint64_t nowUs)
-  {
-    return qzf_engine_poll_transmit(engine, remote, data, capacity, len, nowUs);
-  }
-  static int nextTimeoutUs(engine_t *engine, uint64_t nowUs, uint64_t *timeoutUs)
-  {
-    return qzf_engine_next_timeout_us(engine, nowUs, timeoutUs);
-  }
-  static int onTimeout(engine_t *engine, uint64_t nowUs)
-  {
-    return qzf_engine_on_timeout(engine, nowUs);
-  }
-  static int exportResumptionState(engine_t *engine, uint64_t conn, uint8_t *data, size_t capacity, size_t *len, uint64_t nowUs)
-  {
-    return qzf_engine_export_resumption_state(engine, conn, data, capacity, len, nowUs);
-  }
-  static int importResumptionState(engine_t *engine, const uint8_t *data, size_t len, bool useZeroRtt, uint64_t nowUs)
-  {
-    return qzf_engine_import_resumption_state(engine, data, len, useZeroRtt, nowUs);
-  }
-  static int connectionResumed(engine_t *engine, uint64_t conn, uint64_t nowUs)
-  {
-    return qzf_connection_resumed(engine, conn, nowUs);
-  }
-  static int zeroRttAttempted(engine_t *engine, uint64_t conn, uint64_t nowUs)
-  {
-    return qzf_connection_zero_rtt_attempted(engine, conn, nowUs);
-  }
-  static int zeroRttAccepted(engine_t *engine, uint64_t conn, uint64_t nowUs)
-  {
-    return qzf_connection_zero_rtt_accepted(engine, conn, nowUs);
-  }
-  static int zeroRttRejected(engine_t *engine, uint64_t conn, uint64_t nowUs)
-  {
-    return qzf_connection_zero_rtt_rejected(engine, conn, nowUs);
-  }
-  static bool hasPendingAppData(engine_t *engine)
-  {
-    return qzf_engine_has_pending_app_data(engine) == 1;
-  }
-  static int openBidi(engine_t *engine, uint64_t conn, uint64_t *stream, uint64_t nowUs)
-  {
-    return qzf_connection_open_bidi(engine, conn, stream, nowUs);
-  }
-  static int acceptBidi(engine_t *engine, uint64_t conn, uint64_t *stream, uint64_t nowUs)
-  {
-    return qzf_connection_accept_bidi(engine, conn, stream, nowUs);
-  }
-  static int streamSend(engine_t *engine, uint64_t conn, uint64_t stream, const uint8_t *data, size_t len, size_t *written, uint64_t nowUs)
-  {
-    return qzf_stream_send(engine, conn, stream, data, len, written, nowUs);
-  }
-  static int streamRecv(engine_t *engine, uint64_t conn, uint64_t stream, uint8_t *data, size_t capacity, size_t *read, bool *fin, uint64_t nowUs)
-  {
-    return qzf_stream_recv(engine, conn, stream, data, capacity, read, fin, nowUs);
-  }
-  static int streamFinish(engine_t *engine, uint64_t conn, uint64_t stream, uint64_t nowUs)
-  {
-    return qzf_stream_finish(engine, conn, stream, nowUs);
-  }
-  static bool streamDebug(engine_t *engine, uint64_t conn, uint64_t stream, PacketStreamDebug *debug)
-  {
-    qzf_stream_debug_t raw = {};
-    if (qzf_stream_debug(engine, conn, stream, &raw) != 1 || !raw.found)
-    {
-      return false;
-    }
-    debug->found = true;
-    debug->sendWriteOffset = raw.send_write_offset;
-    debug->sendSendOffset = raw.send_send_offset;
-    debug->sendAckOffset = raw.send_ack_offset;
-    debug->sendWindow = raw.send_window;
-    debug->sendRetransmitCount = raw.send_retransmit_count;
-    debug->sendFinQueued = raw.send_fin_queued;
-    debug->sendFinSent = raw.send_fin_sent;
-    debug->sendFinLost = raw.send_fin_lost;
-    debug->sendHasData = raw.send_has_data;
-    debug->sendHasUnacked = raw.send_has_unacked;
-    debug->recvReadPos = raw.recv_read_pos;
-    debug->recvHighestBuffered = raw.recv_highest_buffered;
-    debug->recvFinOffset = raw.recv_fin_offset;
-    debug->recvFinKnown = raw.recv_fin_known;
-    debug->recvFinished = raw.recv_finished;
-    debug->recvChunkCount = raw.recv_chunk_count;
-    debug->bytesInFlight = raw.bytes_in_flight;
-    debug->cwnd = raw.cwnd;
-    debug->connSendWindow = raw.conn_send_window;
-    return true;
-  }
-  static int datagramSend(engine_t *engine, uint64_t conn, const uint8_t *data, size_t len, uint64_t nowUs)
-  {
-    return qzf_datagram_send(engine, conn, data, len, nowUs);
-  }
-  static int datagramRecv(engine_t *engine, uint64_t conn, uint8_t *data, size_t capacity, size_t *read, uint64_t nowUs)
-  {
-    return qzf_datagram_recv(engine, conn, data, capacity, read, nowUs);
-  }
-  static void setLibrary(config_t&, uint32_t) {}
-};
-#endif
 
 template <Mode mode, typename Abi, uint32_t libraryKind = 0>
 class PacketEngineLibrary : public QuicLibrary<mode> {
@@ -2580,14 +2433,7 @@ private:
           {
             if (benchmarkScenario == BenchmarkScenario::bidi)
             {
-              if constexpr (Abi::is_zig)
-              {
-                active.phase = GenericPhase::finish;
-              }
-              else
-              {
-                active.phase = GenericPhase::readAck;
-              }
+              active.phase = GenericPhase::readAck;
             }
             else
             {
@@ -2737,18 +2583,6 @@ private:
       }
       if (completed >= targetStreams)
       {
-        if constexpr (Abi::is_zig)
-        {
-          if (benchmarkScenario == BenchmarkScenario::bidi ||
-              benchmarkScenario == BenchmarkScenario::multistream_download)
-          {
-            // quic-zig can retain app-send state until terminal ACKs arrive. Once the
-            // workload has exchanged its app-level terminal ack, do a bounded drain
-            // instead of making server completion depend on late transport cleanup.
-            drainTerminalPackets(1000, 2000);
-            break;
-          }
-        }
         if (Abi::hasPendingAppData(engine))
         {
           pumpOnce(1000);
@@ -2948,42 +2782,12 @@ public:
 
   constexpr static bool packetEngineSupportsResumption(void)
   {
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF)
-    if constexpr (!Abi::is_zig)
-    {
-      return libraryKind == QPF_LIBRARY_QUINN ||
-             libraryKind == QPF_LIBRARY_NOQ ||
-             libraryKind == QPF_LIBRARY_NEQO ||
-             libraryKind == QPF_LIBRARY_S2N;
-    }
-#endif
-#if defined(QUICZIGPERF)
-    if constexpr (Abi::is_zig)
-    {
-      return true;
-    }
-#endif
-    return false;
+    return libraryKind == QPF_LIBRARY_NOQ;
   }
 
   constexpr static bool packetEngineSupportsZeroRtt(void)
   {
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF)
-    if constexpr (!Abi::is_zig)
-    {
-      return libraryKind == QPF_LIBRARY_QUINN ||
-             libraryKind == QPF_LIBRARY_NOQ ||
-             libraryKind == QPF_LIBRARY_NEQO ||
-             libraryKind == QPF_LIBRARY_S2N;
-    }
-#endif
-#if defined(QUICZIGPERF)
-    if constexpr (Abi::is_zig)
-    {
-      return true;
-    }
-#endif
-    return false;
+    return libraryKind == QPF_LIBRARY_NOQ;
   }
 
   ~PacketEngineLibrary()
@@ -3008,7 +2812,7 @@ public:
     typename Abi::config_t config = {};
     Abi::setLibrary(config, libraryKind);
     config.is_server = (mode & Mode::server) != 0;
-    config.local_addr = packetAddrFromSockaddr(networkHub->socket.address());
+    config.local_addr = packetAddrFromSockaddr(networkHub->socket().address());
     config.cert_path = tls_cert;
     config.key_path = tls_key;
     config.chain_path = tls_chain;
@@ -3020,10 +2824,6 @@ public:
     config.max_uni_streams = benchmarkMaxUniStreams;
     config.idle_timeout_ms = benchmarkIdleTimeoutMs;
     config.udp_payload_size = benchmarkUdpPayloadSize;
-    if constexpr (Abi::is_zig)
-    {
-      config.send_backlog_limit = config.stream_window;
-    }
     config.now_us = nowUs();
     engine = Abi::engineNew(&config);
     if (engine == nullptr)
@@ -3181,23 +2981,6 @@ public:
       }
       int result = Abi::zeroRttAttempted(engine, connection, nowUs());
       check(result);
-#if defined(S2NPERF)
-      if constexpr (!Abi::is_zig)
-      {
-        if (libraryKind == QPF_LIBRARY_S2N)
-        {
-          if (result != 1 || outgoingZeroRttPackets == 0)
-          {
-            fprintf(stderr,
-                    "%s zero_rtt_attempted_debug abi_attempted=%d outgoing_zero_rtt_packets=%" PRIu64 "\n",
-                    Abi::label,
-                    result == 1 ? 1 : 0,
-                    outgoingZeroRttPackets);
-          }
-          return result == 1 && outgoingZeroRttPackets > 0;
-        }
-      }
-#endif
       return result == 1;
     }
     return false;
@@ -3235,25 +3018,12 @@ public:
 
   const char *resumptionProofLabel(void) const override
   {
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF)
-    if constexpr (!Abi::is_zig)
+    switch (libraryKind)
     {
-      switch (libraryKind)
-      {
-        case QPF_LIBRARY_QUINN:
-          return "quinn_proto_rustls_shared_client_config_ticket_0rtt_state";
-        case QPF_LIBRARY_NOQ:
-          return "noq_proto_rustls_shared_client_config_ticket_0rtt_state";
-        case QPF_LIBRARY_NEQO:
-          return "neqo_resumption_token_tls_info_zero_rtt_state";
-        default:
-          break;
-      }
-    }
-#endif
-    if constexpr (Abi::is_zig)
-    {
-      return "quic_zig_session_ticket_psk_0rtt_state";
+      case QPF_LIBRARY_NOQ:
+        return "noq_proto_rustls_shared_client_config_ticket_0rtt_state";
+      default:
+        break;
     }
     return "packet_engine_resumption_api";
   }
@@ -3330,21 +3100,5 @@ public:
   }
 };
 
-#if defined(QUINNPERF) || defined(NOQPERF) || defined(NEQOPERF) || defined(S2NPERF)
-template <Mode mode>
-using Quinn = PacketEngineLibrary<mode, RustPacketAbi, QPF_LIBRARY_QUINN>;
-
 template <Mode mode>
 using Noq = PacketEngineLibrary<mode, RustPacketAbi, QPF_LIBRARY_NOQ>;
-
-template <Mode mode>
-using Neqo = PacketEngineLibrary<mode, RustPacketAbi, QPF_LIBRARY_NEQO>;
-
-template <Mode mode>
-using S2n = PacketEngineLibrary<mode, RustPacketAbi, QPF_LIBRARY_S2N>;
-#endif
-
-#if defined(QUICZIGPERF)
-template <Mode mode>
-using QuicZig = PacketEngineLibrary<mode, ZigPacketAbi>;
-#endif

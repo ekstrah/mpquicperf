@@ -2201,8 +2201,8 @@ private:
         quic_packet_info_t info = {
             .src = msg->address(),
             .src_len = sizeof(struct sockaddr_in6),
-            .dst = networkHub->socket.address(),
-            .dst_len = networkHub->socket.addressLen,
+            .dst = networkHub->socket().address(),
+            .dst_len = networkHub->socket().addressLen,
         };
         quic_endpoint_recv(endpoint, msg->buffer(), msg->msg_len, &info);
       });
@@ -2438,8 +2438,8 @@ public:
     {
       quic_endpoint_connect(
           endpoint,
-          networkHub->socket.address(),
-          networkHub->socket.addressLen,
+          networkHub->socket().address(),
+          networkHub->socket().addressLen,
           address,
           sizeof(struct sockaddr_in6),
           "localhost",

@@ -1955,7 +1955,7 @@ private:
       }
 
       networkHub->recvmsgWithTimeout(usTil, [&](UDPContext *msg) -> void {
-        picoquic_incoming_packet(engine, msg->buffer(), msg->msg_len, msg->address(), networkHub->socket.address(), 0, 0, timeNowUs());
+        picoquic_incoming_packet(engine, msg->buffer(), msg->msg_len, msg->address(), networkHub->socket().address(), 0, 0, timeNowUs());
       });
 
       if constexpr (mode & Mode::server)
