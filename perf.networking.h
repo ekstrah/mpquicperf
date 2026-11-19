@@ -426,7 +426,6 @@ struct MultiUDPContext {
   uint16_t count;
   uint16_t sendsInFlight;
   uint64_t udpPacketsInFlight;
-  uint16_t sendErrorsInFlight;
 
   MultiUDPContext()
   {
@@ -456,7 +455,6 @@ struct MultiUDPContext {
     count = 0;
     sendsInFlight = 0;
     udpPacketsInFlight = 0;
-    sendErrorsInFlight = 0;
   }
 
   void filterDroppedPackets(bool (*shouldDrop)(void *), void *opaque)
@@ -603,7 +601,6 @@ private:
   std::vector<uint8_t> iouringRecvArmed; // per path
   int iouringRecvRingMask = 0;
   uint64_t impairmentPacketOrdinal = 0;
-  uint64_t iouringSendErrorLogs = 0;
   uint64_t iouringPendingSendSqes = 0;
   uint64_t iouringOutstandingSendSqes = 0;
   uint64_t iouringSendCompletionEpoch = 0;
@@ -920,6 +917,14 @@ private:
     return delivered;
   }
 
+  // A failed send means packets the benchmark believes it sent never left; the
+  // run is not measurable, so it stops instead of continuing silently.
+  [[noreturn]] static void failSend(const char *backend, int error)
+  {
+    fprintf(stderr, "quicperf_send_failed backend=%s errno=%d message=%s\n", backend, error, strerror(error));
+    abort();
+  }
+
   void handleIouringSendCqe(void *callbackBuffer, int result)
   {
     ++iouringSendCompletionEpoch;
@@ -927,24 +932,16 @@ private:
     {
       --iouringOutstandingSendSqes;
     }
-    if (result < 0 && iouringSendErrorLogs < 16)
+    if (result < 0)
     {
-      ++iouringSendErrorLogs;
-      fprintf(stderr, "quicperf_iouring_send_error result=%d\n", result);
+      failSend("iouring", -result);
     }
     if (callbackBuffer)
     {
       MultiUDPContext *packets = (MultiUDPContext *)callbackBuffer;
-      if (result < 0)
-      {
-        ++packets->sendErrorsInFlight;
-      }
       if (packets->sendsInFlight > 0 && --packets->sendsInFlight == 0)
       {
-        if (packets->sendErrorsInFlight == 0)
-        {
-          benchmarkRecordUdpPacketsSent(packets->udpPacketsInFlight);
-        }
+        benchmarkRecordUdpPacketsSent(packets->udpPacketsInFlight);
         packets->reset();
         sendPool.relinquish(packets);
       }
@@ -1180,7 +1177,7 @@ public:
         int result = sendmmsg(sockets[path]->fd, sendHeaders.data(), runEnd - sent, 0);
         if (result <= 0)
         {
-          break;
+          failSend("syscall", result < 0 ? errno : EIO);
         }
         uint64_t udpPackets = 0;
         for (int i = 0; i < result; ++i)

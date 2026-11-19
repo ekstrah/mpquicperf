@@ -3,7 +3,9 @@
 // both the syscall and the io_uring backend over IPv6 loopback.
 
 #include <arpa/inet.h>
+#include <csignal>
 #include <netinet/in.h>
+#include <sys/wait.h>
 
 static struct in6_addr localAddress = IN6ADDR_LOOPBACK_INIT;
 
@@ -147,9 +149,52 @@ static int testSyscallBatchedSend(void)
   return ret;
 }
 
+// A send the kernel rejects stops the run (abort) on both backends.
+template <Mode mode>
+static int testSendErrorAborts(const char *label)
+{
+  int ret = 0;
+  pid_t child = fork();
+  if (child == 0)
+  {
+    NetworkHub<mode> hub(0);
+    MultiUDPContext *batch = hub.sendPool.get();
+    UDPContext *packet = batch->nextPacket();
+    uint8_t byte = 0;
+    struct iovec payload = {&byte, 1};
+    struct sockaddr_in6 unspecified = {}; // AF_UNSPEC: an IPv6 socket rejects it
+    packet->copyInAddress(reinterpret_cast<struct sockaddr *>(&unspecified));
+    packet->copyInIov(payload);
+    hub.sendBatch(batch);
+    for (int i = 0; i < 100; ++i) // io_uring reports the error on completion
+    {
+      hub.drainSendCompletions();
+      usleep(1000);
+    }
+    _exit(0); // reached only if the error was ignored
+  }
+  int status = 0;
+  waitpid(child, &status, 0);
+  if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+  {
+    fprintf(stderr, "%s send error: run continued (exit status %d)\n", label, status);
+    ret = -1;
+  }
+  fprintf(stderr, "%s send error aborts: %s\n", label, ret == 0 ? "ok" : "FAILED");
+  return ret;
+}
+
 int main(void)
 {
-  int ret = testSyscallBatchedSend();
+  int ret = testSendErrorAborts<Mode::client | Mode::syscall>("syscall");
+  if (testSendErrorAborts<Mode::client | Mode::iouring>("iouring") != 0)
+  {
+    ret = -1;
+  }
+  if (testSyscallBatchedSend() != 0)
+  {
+    ret = -1;
+  }
   if (testTwoPaths<Mode::client | Mode::syscall, Mode::server | Mode::syscall>("syscall") != 0)
   {
     ret = -1;
