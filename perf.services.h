@@ -63,13 +63,14 @@ public:
   {
     return false;
   }
-  virtual uint64_t completedUnitsForReport(uint64_t fallback) const
+  // Duration mode only: units completed and seconds measured inside the window.
+  virtual uint64_t completedUnitsForReport(void) const
   {
-    return fallback;
+    return 0;
   }
-  virtual double measuredSecondsForReport(double fallback) const
+  virtual double measuredSecondsForReport(void) const
   {
-    return fallback;
+    return 0.0;
   }
   virtual void idleHold(uint64_t holdMs)
   {

@@ -173,6 +173,17 @@ if(BUILD_TESTING)
   target_link_libraries(networkhub_paths_test PRIVATE Threads::Threads)
   depos_link(networkhub_paths_test PRIVATE boringssl liburing)
   add_test(NAME networkhub_paths COMMAND networkhub_paths_test)
+  if(TARGET picoperf)
+    # Bad measurement settings stop the run before any traffic.
+    add_test(NAME measure_mode_rejects_unknown COMMAND picoperf client syscall loopback download)
+    set_tests_properties(measure_mode_rejects_unknown PROPERTIES TIMEOUT 10
+      ENVIRONMENT "QUICPERF_MEASURE_MODE=bogus"
+      PASS_REGULAR_EXPRESSION "QUICPERF_MEASURE_MODE must be work or duration")
+    add_test(NAME duration_mode_requires_duration COMMAND picoperf client syscall loopback download)
+    set_tests_properties(duration_mode_requires_duration PROPERTIES TIMEOUT 10
+      ENVIRONMENT "QUICPERF_MEASURE_MODE=duration"
+      PASS_REGULAR_EXPRESSION "requires QUICPERF_TARGET_DURATION_MS")
+  endif()
 endif()
 
 set(QUICPERF_PRIMARY_BENCHMARK_TARGETS)

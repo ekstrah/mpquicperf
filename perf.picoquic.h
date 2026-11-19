@@ -2446,14 +2446,14 @@ public:
             scenario == BenchmarkScenario::datagram);
   }
 
-  uint64_t completedUnitsForReport(uint64_t fallback) const override
+  uint64_t completedUnitsForReport(void) const override
   {
-    return durationModeActive() ? durationCompletedUnits : fallback;
+    return durationCompletedUnits;
   }
 
-  double measuredSecondsForReport(double fallback) const override
+  double measuredSecondsForReport(void) const override
   {
-    return durationModeActive() ? durationMeasuredSeconds : fallback;
+    return durationMeasuredSeconds;
   }
 
   bool exportResumptionState(BenchmarkResumptionState& state) override

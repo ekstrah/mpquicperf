@@ -4044,14 +4044,14 @@ public:
            scenario == BenchmarkScenario::datagram;
   }
 
-  uint64_t completedUnitsForReport(uint64_t fallback) const override
+  uint64_t completedUnitsForReport(void) const override
   {
-    return durationMeasuredSeconds > 0.0 ? durationCompletedUnits : fallback;
+    return durationCompletedUnits;
   }
 
-  double measuredSecondsForReport(double fallback) const override
+  double measuredSecondsForReport(void) const override
   {
-    return durationMeasuredSeconds > 0.0 ? durationMeasuredSeconds : fallback;
+    return durationMeasuredSeconds;
   }
 
   bool exportResumptionState(BenchmarkResumptionState& state) override

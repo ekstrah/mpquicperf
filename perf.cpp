@@ -296,6 +296,11 @@ static BenchmarkMeasureMode benchmarkMeasureModeFromEnv(void)
   {
     return BenchmarkMeasureMode::duration;
   }
+  if (strcmp(mode, "work") != 0)
+  {
+    fprintf(stderr, "QUICPERF_MEASURE_MODE must be work or duration\n");
+    exit(2);
+  }
   return BenchmarkMeasureMode::work;
 }
 
@@ -399,6 +404,11 @@ static void configureBenchmarkScenarioProfile(void)
 {
   benchmarkMeasureMode = benchmarkMeasureModeFromEnv();
   benchmarkTargetDurationMs = envU64("QUICPERF_TARGET_DURATION_MS", 0);
+  if (benchmarkMeasureMode == BenchmarkMeasureMode::duration && benchmarkTargetDurationMs == 0)
+  {
+    fprintf(stderr, "QUICPERF_MEASURE_MODE=duration requires QUICPERF_TARGET_DURATION_MS > 0\n");
+    exit(2);
+  }
   benchmarkTargetWarmupMs = envU64("QUICPERF_TARGET_WARMUP_MS", 0);
   benchmarkTargetBytes = envU64("QUICPERF_TARGET_BYTES", 0);
   benchmarkTargetOperations = envU64("QUICPERF_TARGET_OPERATIONS", 0);
@@ -658,6 +668,24 @@ static void verifyThreadCount(const char *role, const char *phase, int expectedT
 
   printf("quicperf_thread_check library=%s role=%s phase=%s pid=%ld expected_threads=%d threads=%d total_threads=%d kernel_iowq_threads=%d status=ok\n",
          benchmarkLibrary(), role, phase, static_cast<long>(getpid()), expectedThreads, stats.countedThreads, stats.totalThreads, stats.kernelIowqThreads);
+}
+
+// In duration mode a row reports what the adapter measured inside its window.
+// An adapter that measured no window fails the run instead of reporting the
+// work-mode units over wall time.
+template <typename Client>
+static void readDurationReport(const Client *client, uint64_t& units, double& seconds)
+{
+  if (benchmarkMeasureMode == BenchmarkMeasureMode::duration)
+  {
+    units = client->completedUnitsForReport();
+    seconds = client->measuredSecondsForReport();
+    if (seconds <= 0.0)
+    {
+      fprintf(stderr, "%s: duration mode ended without a measured window\n", benchmarkLibrary());
+      abort();
+    }
+  }
 }
 
 // mode (client or server) networking (iouring or syscall) serverIpAddress (any, loopback, or ipv6)
@@ -1066,13 +1094,8 @@ int main(int argc, char *argv[])
         }
 
         client->postPerfTest();
-        const uint64_t fallbackUnitsForTest = benchmarkScenarioUnitsPerThread(bytesForTest);
-        const uint64_t unitsForTest = benchmarkMeasureMode == BenchmarkMeasureMode::duration
-                                          ? client->completedUnitsForReport(fallbackUnitsForTest)
-                                          : fallbackUnitsForTest;
-        time = benchmarkMeasureMode == BenchmarkMeasureMode::duration
-                   ? client->measuredSecondsForReport(time)
-                   : time;
+        uint64_t unitsForTest = benchmarkScenarioUnitsPerThread(bytesForTest);
+        readDurationReport(client, unitsForTest, time);
         const double requestsPerSecond = ((double)unitsForTest) / time;
         printf("quicperf_thread library=%s scenario=%s role=client network=%s address=%s local_address=%s remote_address=%s path_profile=%s thread=%u units=%" PRIu64 " seconds=%.9f resumption_attempted=1 resumption_confirmed=%u zero_rtt_attempted=%u zero_rtt_accepted=%u zero_rtt_rejected=%u resumption_proof=%s requests_per_second=%.6f\n",
                benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText, benchmarkPathProfile, threadIndex,
@@ -1158,13 +1181,8 @@ int main(int argc, char *argv[])
       auto end = std::chrono::steady_clock::now();
       client->postPerfTest();
       double time = std::chrono::duration<double>(end - start).count();
-      const uint64_t fallbackUnitsForTest = benchmarkScenarioUnitsPerThread(bytesForTest);
-      const uint64_t unitsForTest = benchmarkMeasureMode == BenchmarkMeasureMode::duration
-                                        ? client->completedUnitsForReport(fallbackUnitsForTest)
-                                        : fallbackUnitsForTest;
-      time = benchmarkMeasureMode == BenchmarkMeasureMode::duration
-                 ? client->measuredSecondsForReport(time)
-                 : time;
+      uint64_t unitsForTest = benchmarkScenarioUnitsPerThread(bytesForTest);
+      readDurationReport(client, unitsForTest, time);
       const bool reportsThroughput = strcmp(benchmarkScenarioMetricName(benchmarkScenario), "throughput_gbps") == 0;
       const double metricValue = reportsThroughput
                                      ? ((double)unitsForTest * 8.0) / time / 1'000'000'000.0
