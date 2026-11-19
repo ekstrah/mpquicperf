@@ -590,6 +590,9 @@ private:
   }
 
   MultiUDPContext recvContext; // for syscall recv-ing
+  // sendmmsg reads struct mmsghdr entries; UDPContext is larger, so the send
+  // headers are copied here instead of passing the UDPContext array.
+  std::array<struct mmsghdr, MultiUDPContext::batchSize> sendHeaders;
   std::vector<struct pollfd> recvPollFds; // syscall: one per path
   Timeout recvTimeout;
   struct io_uring_buf_ring *iouringRecvRing = nullptr;
@@ -1169,8 +1172,12 @@ public:
         {
           ++runEnd;
         }
+        for (uint16_t i = sent; i < runEnd; ++i)
+        {
+          sendHeaders[i - sent].msg_hdr = packets->msgs[i].msg_hdr;
+        }
         benchmarkRecordUdpSendSyscalls(1);
-        int result = sendmmsg(sockets[path]->fd, reinterpret_cast<struct mmsghdr *>(packets->msgs + sent), runEnd - sent, 0);
+        int result = sendmmsg(sockets[path]->fd, sendHeaders.data(), runEnd - sent, 0);
         if (result <= 0)
         {
           break;

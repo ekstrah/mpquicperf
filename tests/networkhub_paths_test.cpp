@@ -111,9 +111,49 @@ static int testTwoPaths(const char *label)
   return ret;
 }
 
+// A send batch of several packets leaves in one sendmmsg call on the syscall
+// backend, and every packet arrives.
+static int testSyscallBatchedSend(void)
+{
+  int ret = 0;
+  constexpr uint16_t batchPackets = 8;
+  const BenchmarkScenario savedScenario = benchmarkScenario;
+  benchmarkScenario = BenchmarkScenario::datagram; // UDP counters only count in this scenario
+  NetworkHub<Mode::server | Mode::syscall> server(0);
+  NetworkHub<Mode::client | Mode::syscall> client(0);
+
+  MultiUDPContext *batch = client.sendPool.get();
+  for (uint16_t i = 0; i < batchPackets; ++i)
+  {
+    uint8_t payload[batchPackets] = {static_cast<uint8_t>(i)};
+    struct iovec iov = {payload, static_cast<size_t>(i) + 1}; // distinct sizes: no GSO coalescing
+    UDPContext *packet = batch->nextPacket();
+    packet->copyInAddress(server.socket().address());
+    packet->copyInIov(iov);
+  }
+  const uint64_t syscallsBefore = benchmarkUdpSendSyscallsTotal.load();
+  client.sendBatch(batch);
+  const uint64_t syscalls = benchmarkUdpSendSyscallsTotal.load() - syscallsBefore;
+  const size_t received = receive(server, batchPackets).size();
+
+  if (syscalls != 1 || received != batchPackets)
+  {
+    fprintf(stderr, "syscall batched send: %" PRIu64 " sendmmsg calls for %u packets (expected 1), %zu received\n",
+            syscalls, batchPackets, received);
+    ret = -1;
+  }
+  benchmarkScenario = savedScenario;
+  fprintf(stderr, "syscall batched send: %s\n", ret == 0 ? "ok" : "FAILED");
+  return ret;
+}
+
 int main(void)
 {
-  int ret = testTwoPaths<Mode::client | Mode::syscall, Mode::server | Mode::syscall>("syscall");
+  int ret = testSyscallBatchedSend();
+  if (testTwoPaths<Mode::client | Mode::syscall, Mode::server | Mode::syscall>("syscall") != 0)
+  {
+    ret = -1;
+  }
   if (testTwoPaths<Mode::client | Mode::iouring, Mode::server | Mode::iouring>("iouring") != 0)
   {
     ret = -1;
