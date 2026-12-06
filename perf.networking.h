@@ -1241,14 +1241,24 @@ public:
   }
 
   // Every io_uring submit goes through here: a submit that carries queued send
-  // SQEs is one send syscall, whichever caller triggers it.
+  // SQEs is one send syscall, whichever caller triggers it. EBUSY (completion
+  // ring full), EAGAIN and EINTR leave the queue for the next submit; any other
+  // error is a harness bug.
   void submitIouring(void)
   {
     const bool hasPendingSend = iouringPendingSendSqes > 0;
-    if (io_uring_submit(&ring) >= 0 && hasPendingSend)
+    const int result = io_uring_submit(&ring);
+    if (result >= 0)
     {
-      benchmarkRecordUdpSendSyscalls(1);
-      iouringPendingSendSqes = 0;
+      if (hasPendingSend)
+      {
+        benchmarkRecordUdpSendSyscalls(1);
+        iouringPendingSendSqes = 0;
+      }
+    }
+    else if (result != -EBUSY && result != -EAGAIN && result != -EINTR)
+    {
+      failIouringSetup("submit", result);
     }
   }
 
