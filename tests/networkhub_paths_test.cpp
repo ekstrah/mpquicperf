@@ -5,6 +5,7 @@
 #include <arpa/inet.h>
 #include <csignal>
 #include <netinet/in.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 
 static struct in6_addr localAddress = IN6ADDR_LOOPBACK_INIT;
@@ -157,6 +158,7 @@ static int testSendErrorAborts(const char *label)
   pid_t child = fork();
   if (child == 0)
   {
+    prctl(PR_SET_DUMPABLE, 0); // the abort is expected: no core dump
     NetworkHub<mode> hub(0);
     MultiUDPContext *batch = hub.sendPool.get();
     UDPContext *packet = batch->nextPacket();
