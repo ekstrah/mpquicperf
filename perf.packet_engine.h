@@ -1184,7 +1184,9 @@ private:
     uint64_t delivered = 0;
     if (!recvDurationUploadCount(nowUs() + benchmarkDurationCompletionDrainUs, delivered))
     {
-      delivered = 0;
+      // Without the server's count there is no measured result; 0 would look like one.
+      fprintf(stderr, "%s: duration upload ended without the server's byte count\n", Abi::label);
+      abort();
     }
     recordDurationResult(delivered, startUs, measuredEndUs);
     (void)sent;
