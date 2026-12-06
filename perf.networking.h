@@ -713,6 +713,11 @@ private:
         struct io_uring_sqe *sqe = io_uring_get_sqe(&ring);
         if (sqe == nullptr)
         {
+          submitIouring(); // queued sends filled the queue: submit them to make room
+          sqe = io_uring_get_sqe(&ring);
+        }
+        if (sqe == nullptr)
+        {
           failIouringSetup("get_recv_sqe", -ENOMEM);
         }
 
