@@ -150,6 +150,39 @@ static int testSyscallBatchedSend(void)
   return ret;
 }
 
+// io_uring: a send queued by sendBatch and submitted by a receive wait (not by
+// flush) still counts as one send syscall.
+static int testIouringSubmitCountsSends(void)
+{
+  int ret = 0;
+  const BenchmarkScenario savedScenario = benchmarkScenario;
+  benchmarkScenario = BenchmarkScenario::datagram; // UDP counters only count in this scenario
+  NetworkHub<Mode::server | Mode::iouring> server(0);
+  NetworkHub<Mode::client | Mode::iouring> client(0);
+
+  MultiUDPContext *batch = client.sendPool.get();
+  UDPContext *packet = batch->nextPacket();
+  uint8_t byte = 7;
+  struct iovec payload = {&byte, 1};
+  packet->copyInAddress(server.socket().address());
+  packet->copyInIov(payload);
+  const uint64_t syscallsBefore = benchmarkUdpSendSyscallsTotal.load();
+  client.sendBatch(batch); // queued, not submitted
+  client.recvmsgWithTimeout(10'000, [](UDPContext *) {}); // submits the queued send
+  const uint64_t syscalls = benchmarkUdpSendSyscallsTotal.load() - syscallsBefore;
+  const size_t received = receive(server, 1).size();
+
+  if (syscalls != 1 || received != 1)
+  {
+    fprintf(stderr, "iouring submit accounting: %" PRIu64 " send syscalls counted (expected 1), %zu received\n",
+            syscalls, received);
+    ret = -1;
+  }
+  benchmarkScenario = savedScenario;
+  fprintf(stderr, "iouring submit accounting: %s\n", ret == 0 ? "ok" : "FAILED");
+  return ret;
+}
+
 // A send the kernel rejects stops the run (abort) on both backends.
 template <Mode mode>
 static int testSendErrorAborts(const char *label)
@@ -194,6 +227,10 @@ int main(void)
     ret = -1;
   }
   if (testSyscallBatchedSend() != 0)
+  {
+    ret = -1;
+  }
+  if (testIouringSubmitCountsSends() != 0)
   {
     ret = -1;
   }

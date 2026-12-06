@@ -1068,7 +1068,7 @@ public:
       iouringRecvArmed.assign(sockets.size(), 0);
       setupIouringRecvRing();
       armIouringRecv();
-      io_uring_submit(&ring);
+      submitIouring();
     }
 
     if constexpr (mode & Mode::server)
@@ -1235,6 +1235,18 @@ public:
     }
   }
 
+  // Every io_uring submit goes through here: a submit that carries queued send
+  // SQEs is one send syscall, whichever caller triggers it.
+  void submitIouring(void)
+  {
+    const bool hasPendingSend = iouringPendingSendSqes > 0;
+    if (io_uring_submit(&ring) >= 0 && hasPendingSend)
+    {
+      benchmarkRecordUdpSendSyscalls(1);
+      iouringPendingSendSqes = 0;
+    }
+  }
+
   void flush(void)
   {
     if constexpr (usesIouring)
@@ -1242,13 +1254,7 @@ public:
       armIouringRecv();
       if (io_uring_sq_ready(&ring) > 0)
       {
-        const bool hasPendingSend = iouringPendingSendSqes > 0;
-        int result = io_uring_submit(&ring);
-        if (result >= 0 && hasPendingSend)
-        {
-          benchmarkRecordUdpSendSyscalls(1);
-          iouringPendingSendSqes = 0;
-        }
+        submitIouring();
       }
     }
   }
@@ -1385,7 +1391,7 @@ public:
         }
         else
         {
-          io_uring_submit(&ring);
+          submitIouring();
           const uint64_t now = timeNowUs();
           if (now >= deadline)
           {
@@ -1460,7 +1466,7 @@ public:
         {
           if (armIouringRecv())
           {
-            io_uring_submit(&ring);
+            submitIouring();
           }
         }
         if (deliverPendingIouringRecvPackets(msgConsumer))
