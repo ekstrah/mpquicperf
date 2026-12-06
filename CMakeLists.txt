@@ -183,6 +183,10 @@ if(BUILD_TESTING)
     set_tests_properties(duration_mode_requires_duration PROPERTIES TIMEOUT 10
       ENVIRONMENT "QUICPERF_MEASURE_MODE=duration"
       PASS_REGULAR_EXPRESSION "requires QUICPERF_TARGET_DURATION_MS")
+    add_test(NAME tls_verify_mode_rejects_unknown COMMAND picoperf client syscall loopback download)
+    set_tests_properties(tls_verify_mode_rejects_unknown PROPERTIES TIMEOUT 10
+      ENVIRONMENT "QUICPERF_TLS_VERIFY_MODE=strict"
+      PASS_REGULAR_EXPRESSION "QUICPERF_TLS_VERIFY_MODE must be disabled, peer or chain")
   endif()
   # The udp_gro label reports QUICPERF_UDP_GRO, independently of QUICPERF_UDP_GSO.
   foreach(QUICPERF_LABEL_TARGET IN ITEMS picoperf noqperf tquicperf xquicperf)

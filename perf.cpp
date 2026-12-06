@@ -362,7 +362,8 @@ static void configureBenchmarkProfiles(std::string_view requestedNetwork)
   benchmarkTlsVerifyMode = envString("QUICPERF_TLS_VERIFY_MODE", envString("QUICPERF_TLS_VERIFY", "disabled"));
   if (!tlsVerifyModeIsKnown(benchmarkTlsVerifyMode))
   {
-    benchmarkTlsVerifyMode = "disabled";
+    fprintf(stderr, "QUICPERF_TLS_VERIFY_MODE must be disabled, peer or chain\n");
+    exit(2);
   }
   benchmarkTlsCertProfile = envString("QUICPERF_TLS_CERT_PROFILE", "ed25519");
   benchmarkServerTargetConnections = static_cast<uint32_t>(envU64("QUICPERF_SERVER_CONNECTIONS", 1));
