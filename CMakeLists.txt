@@ -184,6 +184,16 @@ if(BUILD_TESTING)
       ENVIRONMENT "QUICPERF_MEASURE_MODE=duration"
       PASS_REGULAR_EXPRESSION "requires QUICPERF_TARGET_DURATION_MS")
   endif()
+  # The udp_gro label reports QUICPERF_UDP_GRO, independently of QUICPERF_UDP_GSO.
+  foreach(QUICPERF_LABEL_TARGET IN ITEMS picoperf noqperf tquicperf xquicperf)
+    if(TARGET ${QUICPERF_LABEL_TARGET})
+      # Run from the source dir: the binaries load tls/bench.*.pem relative to it.
+      add_test(NAME udp_gro_label_${QUICPERF_LABEL_TARGET}
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/adapter_features_test.sh $<TARGET_FILE:${QUICPERF_LABEL_TARGET}>
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(udp_gro_label_${QUICPERF_LABEL_TARGET} PROPERTIES TIMEOUT 120)
+    endif()
+  endforeach()
 endif()
 
 set(QUICPERF_PRIMARY_BENCHMARK_TARGETS)

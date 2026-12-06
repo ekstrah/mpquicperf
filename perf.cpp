@@ -72,7 +72,7 @@ static const char *benchmarkLibrary(void)
 
 [[maybe_unused]] static const char *benchmarkCommonUdpGroFeature(void)
 {
-  return benchmarkUdpGsoEnabled() ? "on" : "debug";
+  return benchmarkUdpGroEnabled() ? "on" : "off";
 }
 
 static const char *benchmarkAdapterFeatures(void)
