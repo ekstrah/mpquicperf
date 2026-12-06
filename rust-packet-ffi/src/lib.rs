@@ -822,19 +822,20 @@ macro_rules! proto_engine {
                     }
                 }
 
+                // `buf` holds what Endpoint::handle wrote for this datagram: a
+                // DatagramEvent::Response (version negotiation, stateless reset,
+                // retry) is sent from it.
                 fn process_datagram_event(
                     &mut self,
                     event: proto::DatagramEvent,
                     now: Instant,
+                    buf: &mut Vec<u8>,
                 ) -> Result<(), String> {
-                    let mut buf = Vec::with_capacity(
-                        self.endpoint.config().get_max_udp_payload_size() as usize,
-                    );
                     match event {
                         proto::DatagramEvent::NewConnection(incoming) => {
                             let (ch, conn) = self
                                 .endpoint
-                                .accept(incoming, now, &mut buf, self.server_config.clone())
+                                .accept(incoming, now, buf, self.server_config.clone())
                                 .map_err(|e| format!("accept: {:?}", e.cause))?;
                             self.connections.insert(
                                 ch,
@@ -1035,7 +1036,7 @@ macro_rules! proto_engine {
                         BytesMut::from(data),
                         &mut buf,
                     ) {
-                        self.process_datagram_event(event, now)?;
+                        self.process_datagram_event(event, now, &mut buf)?;
                     }
                     self.drive(now_us)
                 }
@@ -1833,4 +1834,58 @@ pub extern "C" fn qpf_last_error() -> *const c_char {
             .as_ref()
             .map_or(ptr::null(), |message| message.as_ptr())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A server answers an Initial-sized packet of an unknown QUIC version with
+    // Version Negotiation, sent from the buffer Endpoint::handle wrote.
+    #[test]
+    fn server_answers_unknown_version_with_version_negotiation() {
+        let tls = concat!(env!("CARGO_MANIFEST_DIR"), "/../tls");
+        let cert = CString::new(format!("{tls}/bench.cert.pem")).unwrap();
+        let key = CString::new(format!("{tls}/bench.key.pem")).unwrap();
+        let chain = CString::new(format!("{tls}/bench.chain.pem")).unwrap();
+        let config = QpfConfig {
+            library: QPF_LIBRARY_NOQ,
+            is_server: true,
+            local_addr: qpf_from_socket("[::1]:4433".parse().unwrap()),
+            cert_path: cert.as_ptr(),
+            key_path: key.as_ptr(),
+            chain_path: chain.as_ptr(),
+            tls_verify_peer: false,
+            use_bbr: false,
+            connection_window: 1 << 20,
+            stream_window: 1 << 20,
+            max_bidi_streams: 1,
+            max_uni_streams: 0,
+            idle_timeout_ms: 1000,
+            udp_payload_size: 1452,
+            now_us: 1,
+        };
+        let mut engine = noq_engine::NoqEngine::new(&config).expect("server engine");
+
+        // Long header, unknown version 0x1a2a3a4a, 8-byte DCID and SCID, padded to 1200 bytes.
+        let mut packet = vec![0u8; 1200];
+        packet[0] = 0xc0;
+        packet[1..5].copy_from_slice(&0x1a2a_3a4a_u32.to_be_bytes());
+        packet[5] = 8;
+        packet[6..14].copy_from_slice(&[1; 8]);
+        packet[14] = 8;
+        packet[15..23].copy_from_slice(&[2; 8]);
+        engine
+            .receive("[::1]:5000".parse().unwrap(), &packet, 2)
+            .expect("receive");
+
+        let mut out = [0u8; 1500];
+        let (destination, len) = engine
+            .poll_transmit(3, &mut out)
+            .expect("poll_transmit")
+            .expect("a Version Negotiation packet");
+        assert_eq!(destination, "[::1]:5000".parse::<SocketAddr>().unwrap());
+        assert!(len > 7);
+        assert_eq!(&out[1..5], &[0, 0, 0, 0], "version field of Version Negotiation is 0");
+    }
 }

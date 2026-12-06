@@ -173,6 +173,11 @@ if(BUILD_TESTING)
   target_link_libraries(networkhub_paths_test PRIVATE Threads::Threads)
   depos_link(networkhub_paths_test PRIVATE boringssl liburing)
   add_test(NAME networkhub_paths COMMAND networkhub_paths_test)
+  if(BUILD_NOQPERF)
+    add_test(NAME rust_packet_ffi COMMAND "${CARGO_EXECUTABLE}" test --offline
+      --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/rust-packet-ffi/Cargo.toml")
+    set_tests_properties(rust_packet_ffi PROPERTIES TIMEOUT 900)
+  endif()
   if(TARGET picoperf)
     # Bad measurement settings stop the run before any traffic.
     add_test(NAME measure_mode_rejects_unknown COMMAND picoperf client syscall loopback download)
