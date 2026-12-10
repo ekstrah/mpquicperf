@@ -2295,7 +2295,9 @@ private:
     {
       case GenericPhase::readRequest:
         {
-          if (benchmarkDurationModeActive())
+          // Duration mode: a stream that ends before its first request byte is
+          // the client's done signal. Probe once, at the start of a request.
+          if (benchmarkDurationModeActive() && active.requestBytesRead == 0)
           {
             auto [read, fin] = recvSome(active, buffer.data(), 1);
             if (read == 0 && fin)
@@ -2306,7 +2308,8 @@ private:
             }
             if (read > 0)
             {
-              active.request[active.requestBytesRead++] = buffer[0];
+              active.request[0] = buffer[0];
+              active.requestBytesRead = 1;
             }
           }
           if (benchmarkScenario == BenchmarkScenario::reqresp ||
