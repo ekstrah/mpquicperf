@@ -560,15 +560,6 @@ struct NetworkPathEndpoint {
   uint16_t port;
 };
 
-// UDP datagrams and UDP payload bytes that one path socket sent and received.
-// Sent packets are counted after loss injection, when they are handed to the kernel.
-struct NetworkPathCounters {
-  uint64_t packetsSent = 0;
-  uint64_t bytesSent = 0;
-  uint64_t packetsReceived = 0;
-  uint64_t bytesReceived = 0;
-};
-
 template <Mode mode>
 class NetworkHub {
 private:

@@ -1799,6 +1799,8 @@ private:
     size_t send_msg_size;
     int result;
     int interfaceIndex;
+    const bool multiplePaths = networkHub->pathCount() > 1;
+    struct sockaddr_storage localAddressOfPacket = {};
     int64_t usTil;
 
     // max sendBatches to push
@@ -1852,11 +1854,16 @@ private:
 
           result = picoquic_prepare_next_packet_ex(engine, timeNowUs(), packet->buffer(),
                                                    useUdpGso ? MAX_IPV6_UDP_GSO_SEND_BUFFER_SIZE : MAX_IPV6_UDP_PACKET_SIZE,
-                                                   &send_length, packet->address<sockaddr_storage>(), NULL, &interfaceIndex,
+                                                   &send_length, packet->address<sockaddr_storage>(),
+                                                   multiplePaths ? &localAddressOfPacket : NULL, &interfaceIndex,
                                                    NULL, NULL, useUdpGso ? &send_msg_size : NULL);
 
           if (result == 0 && send_length > 0)
           {
+            if (multiplePaths)
+            {
+              packet->path = pathForLocalAddress(localAddressOfPacket);
+            }
             packet->msg_hdr.msg_iov[0].iov_len = send_length;
             packet->msg_hdr.msg_namelen = sizeof(struct sockaddr_in6);
             if (useUdpGso && send_msg_size > 0 && send_length > send_msg_size)
@@ -1947,7 +1954,7 @@ private:
       }
 
       networkHub->recvmsgWithTimeout(usTil, [&](UDPContext *msg) -> void {
-        picoquic_incoming_packet(engine, msg->buffer(), msg->msg_len, msg->address(), networkHub->socket().address(), 0, 0, timeNowUs());
+        picoquic_incoming_packet(engine, msg->buffer(), msg->msg_len, msg->address(), networkHub->socket(msg->path).address(), 0, 0, timeNowUs());
       });
 
       if constexpr (mode & Mode::server)
@@ -2177,6 +2184,10 @@ private:
       picoquic_set_verify_certificate_callback(engine, &noVerifyWithEd25519, nullptr);
     }
 
+    if (benchmarkPathCount > 1)
+    {
+      picoquic_set_default_multipath_option(engine, 1);
+    }
     picoquic_tp_t transportParams = *picoquic_get_default_tp(engine);
     transportParams.initial_max_stream_data_bidi_local = benchmarkStreamWindow;
     transportParams.initial_max_stream_data_bidi_remote = benchmarkStreamWindow;
@@ -2189,7 +2200,12 @@ private:
     transportParams.max_datagram_frame_size = benchmarkUdpPayloadSize;
     transportParams.max_ack_delay = benchmarkMaxAckDelayUs;
     transportParams.ack_delay_exponent = benchmarkAckDelayExponent;
-    transportParams.migration_disabled = 1;
+    // Opening a path needs migration; multipath also announces how many path IDs it accepts.
+    transportParams.migration_disabled = benchmarkPathCount > 1 ? 0 : 1;
+    if (benchmarkPathCount > 1)
+    {
+      transportParams.initial_max_path_id = benchmarkPathCount;
+    }
     transportParams.enable_bdp_frame = benchmarkPicoquicBdpFrameMode;
     picoquic_set_default_tp(engine, &transportParams);
     picoquic_set_default_idle_timeout(engine, benchmarkIdleTimeoutMs);
@@ -2226,7 +2242,20 @@ public:
     nextStallTraceUs = timeNowUs();
 
     this->localPort = localPort;
-    networkHub = new NetworkHub<mode>(localPort);
+    if ((mode & Mode::client) && benchmarkPathCount > 1)
+    {
+      if (localPort != 0)
+      {
+        // ponytail: ephemeral ports only; give each path a port stride when fixed client ports are needed with multipath
+        fprintf(stderr, "picoquic: QUICPERF_PATHS > 1 needs ephemeral client ports\n");
+        exit(2);
+      }
+      networkHub = new NetworkHub<mode>(std::vector<NetworkPathEndpoint>(benchmarkPathCount, NetworkPathEndpoint{localAddress, 0}));
+    }
+    else
+    {
+      networkHub = new NetworkHub<mode>(localPort);
+    }
     const char *initialTicketStore = nullptr;
     if constexpr (mode & Mode::client)
     {
@@ -2238,6 +2267,88 @@ public:
     // picoquic_set_log_level(engine, 1);
     // picoquic_set_textlog(engine, "/dev/stdout");
     // picoquic_set_client_authentication(engine, 1);
+  }
+
+  // Multipath: probe one path per extra client socket and wait until the peer
+  // has validated each of them.
+  void openExtraPaths(struct sockaddr *address)
+  {
+    if (networkHub->pathCount() < 2)
+    {
+      return;
+    }
+    if (!cnx->is_multipath_enabled)
+    {
+      fprintf(stderr, "picoquic: multipath was not negotiated\n");
+      abort();
+    }
+    const uint64_t deadlineUs = timeNowUs() + 5'000'000;
+    uint16_t probed = 1;
+    auto validatedPaths = [&]() -> int {
+      int validated = 0;
+      for (int i = 0; i < cnx->nb_paths; ++i)
+      {
+        validated += cnx->path[i]->first_tuple->challenge_verified ? 1 : 0;
+      }
+      return validated;
+    };
+    while (probed < networkHub->pathCount() || validatedPaths() < networkHub->pathCount())
+    {
+      if (probed < networkHub->pathCount())
+      {
+        // The probe is refused until the peer has issued connection IDs for the path.
+        const int result = picoquic_probe_new_path(cnx, address, networkHub->socket(probed).address(), timeNowUs());
+        if (result == 0)
+        {
+          ++probed;
+        }
+        else if (result != PICOQUIC_ERROR_PATH_ID_BLOCKED && result != PICOQUIC_ERROR_PATH_CID_BLOCKED)
+        {
+          fprintf(stderr, "picoquic: probing path %u failed with error %d\n", probed, result);
+          abort();
+        }
+      }
+      if (timeNowUs() > deadlineUs)
+      {
+        fprintf(stderr, "picoquic: %d of %u paths validated after 5 s\n", validatedPaths(), networkHub->pathCount());
+        abort();
+      }
+      advance(1);
+    }
+  }
+
+  // The client socket that is bound to the local address picoquic chose.
+  uint16_t pathForLocalAddress(const struct sockaddr_storage& local)
+  {
+    const in_port_t port = reinterpret_cast<const struct sockaddr_in6&>(local).sin6_port;
+    for (uint16_t path = 1; path < networkHub->pathCount(); ++path)
+    {
+      if (networkHub->socket(path).template address<struct sockaddr_in6>()->sin6_port == port)
+      {
+        return path;
+      }
+    }
+    return 0;
+  }
+
+  bool supportsMultipath(void) const override
+  {
+    return true;
+  }
+
+  bool multipathWasNegotiated(void) const override
+  {
+    return cnx != nullptr && cnx->is_multipath_enabled;
+  }
+
+  uint16_t pathCount(void) const override
+  {
+    return networkHub->pathCount();
+  }
+
+  NetworkPathCounters countersForPath(uint16_t path) const override
+  {
+    return networkHub->countersForPath(path);
   }
 
   void connectToServer(struct sockaddr *address)
@@ -2258,6 +2369,7 @@ public:
       advance(1);
 
     } while (ready == false);
+    openExtraPaths(address);
     resumedObserved = resumedObserved || picoquic_tls_is_psk_handshake(cnx) != 0;
     zeroRttAcceptedObserved = zeroRttAcceptedObserved || cnx->zero_rtt_data_accepted != 0;
   }

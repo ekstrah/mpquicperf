@@ -39,6 +39,15 @@ constexpr Mode operator|(Mode lhs, Mode rhs)
 template <Mode mode>
 class NetworkHub;
 
+// UDP datagrams and UDP payload bytes that one path socket sent and received.
+// Sent packets are counted after loss injection, when they are handed to the kernel.
+struct NetworkPathCounters {
+  uint64_t packetsSent = 0;
+  uint64_t bytesSent = 0;
+  uint64_t packetsReceived = 0;
+  uint64_t bytesReceived = 0;
+};
+
 struct BenchmarkResumptionState {
   std::vector<uint8_t> session;
   std::vector<uint8_t> transportParams;
@@ -77,6 +86,25 @@ public:
     std::this_thread::sleep_for(std::chrono::milliseconds(holdMs));
   }
   virtual void postPerfTest() {}
+  // Multipath: with benchmarkPathCount > 1, connectToServer() of an adapter
+  // that supports it returns after the extra paths are open.
+  virtual bool supportsMultipath(void) const
+  {
+    return false;
+  }
+  virtual bool multipathWasNegotiated(void) const
+  {
+    return false;
+  }
+  // What the UDP socket of each path carried, counted by the shared I/O layer.
+  virtual uint16_t pathCount(void) const
+  {
+    return 1;
+  }
+  virtual NetworkPathCounters countersForPath(uint16_t) const
+  {
+    return {};
+  }
   virtual bool supportsSessionResumption(void) const
   {
     return false;

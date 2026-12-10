@@ -425,6 +425,13 @@ static void configureBenchmarkScenarioProfile(void)
   benchmarkTargetBytes = envU64("QUICPERF_TARGET_BYTES", 0);
   benchmarkTargetOperations = envU64("QUICPERF_TARGET_OPERATIONS", 0);
   benchmarkTargetConnections = envU64("QUICPERF_TARGET_CONNECTIONS", 0);
+  const uint64_t pathCount = envU64("QUICPERF_PATHS", 1);
+  if (pathCount > 8)
+  {
+    fprintf(stderr, "QUICPERF_PATHS must be in [1, 8]\n");
+    exit(2);
+  }
+  benchmarkPathCount = static_cast<uint32_t>(pathCount);
   benchmarkScenarioProfile = "default";
   benchmarkLossDropEveryPackets = 0;
   benchmarkLossWarmupPackets = envU64("QUICPERF_LOSS_WARMUP_PACKETS", 128);
@@ -973,6 +980,28 @@ int main(int argc, char *argv[])
         std::exit(77);
       }
 
+      if (benchmarkPathCount > 1)
+      {
+        // Multipath is wired for the scenarios that run one connection per
+        // thread through the common path below.
+        const char *reason = nullptr;
+        if (!client->supportsMultipath())
+        {
+          reason = "requires_multipath_adapter";
+        }
+        else if (benchmarkIsResumptionScenario() || benchmarkIsConnect() || benchmarkIsIdleFootprint())
+        {
+          reason = "multipath_not_wired_for_scenario";
+        }
+        if (reason != nullptr)
+        {
+          printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
+                 benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
+          delete client;
+          std::exit(77);
+        }
+      }
+
       if (benchmarkIsResumptionScenario())
       {
         if (benchmarkIsResumedConnect())
@@ -1205,6 +1234,41 @@ int main(int argc, char *argv[])
       const double metricValue = reportsThroughput
                                      ? ((double)unitsForTest * 8.0) / time / 1'000'000'000.0
                                      : ((double)unitsForTest) / time;
+      if (benchmarkPathCount > 1)
+      {
+        // A multipath row is valid only if multipath was negotiated and every
+        // path carried data. The UDP sockets count it, not the library.
+        if (!client->multipathWasNegotiated())
+        {
+          fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
+          abort();
+        }
+        uint64_t totalBytes = 0;
+        for (uint16_t path = 0; path < client->pathCount(); ++path)
+        {
+          const NetworkPathCounters counters = client->countersForPath(path);
+          totalBytes += counters.bytesSent + counters.bytesReceived;
+        }
+        std::string pathFields;
+        for (uint16_t path = 0; path < client->pathCount(); ++path)
+        {
+          const NetworkPathCounters counters = client->countersForPath(path);
+          const uint64_t pathBytes = counters.bytesSent + counters.bytesReceived;
+          if (static_cast<double>(pathBytes) < benchmarkPathMinimumByteShare * static_cast<double>(totalBytes))
+          {
+            fprintf(stderr, "%s: path %u carried %" PRIu64 " of %" PRIu64 " bytes, less than the %.0f%% that counts as used\n",
+                    benchmarkLibrary(), path, pathBytes, totalBytes, benchmarkPathMinimumByteShare * 100.0);
+            abort();
+          }
+          char fields[256];
+          snprintf(fields, sizeof(fields),
+                   " path%u_packets_sent=%" PRIu64 " path%u_bytes_sent=%" PRIu64 " path%u_packets_received=%" PRIu64 " path%u_bytes_received=%" PRIu64,
+                   path, counters.packetsSent, path, counters.bytesSent, path, counters.packetsReceived, path, counters.bytesReceived);
+          pathFields += fields;
+        }
+        printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u negotiated=1%s\n",
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, client->pathCount(), pathFields.c_str());
+      }
       delete client;
 
       printf("quicperf_thread library=%s scenario=%s role=client network=%s address=%s local_address=%s remote_address=%s path_profile=%s thread=%u units=%" PRIu64 " seconds=%.9f %s=%.6f\n",
