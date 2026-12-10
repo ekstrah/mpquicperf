@@ -192,6 +192,21 @@ if(BUILD_TESTING)
     set_tests_properties(tls_verify_mode_rejects_unknown PROPERTIES TIMEOUT 10
       ENVIRONMENT "QUICPERF_TLS_VERIFY_MODE=strict"
       PASS_REGULAR_EXPRESSION "QUICPERF_TLS_VERIFY_MODE must be disabled, peer or chain")
+    # A value that cannot be parsed stops the run; it never becomes the default.
+    foreach(QUICPERF_BAD_ENV IN ITEMS
+        "integer|QUICPERF_TEST_BYTES=1e6|QUICPERF_TEST_BYTES must be an unsigned integer"
+        "flag|QUICPERF_PICOQUIC_BDP_SEED=maybe|QUICPERF_PICOQUIC_BDP_SEED must be 0 or 1"
+        "window_profile|QUICPERF_WINDOW_PROFILE=huge|QUICPERF_WINDOW_PROFILE must be"
+        "congestion_profile|QUICPERF_CONGESTION_PROFILE=bbr2|QUICPERF_CONGESTION_PROFILE must be")
+      string(REPLACE "|" ";" QUICPERF_BAD_ENV "${QUICPERF_BAD_ENV}")
+      list(GET QUICPERF_BAD_ENV 0 QUICPERF_BAD_ENV_NAME)
+      list(GET QUICPERF_BAD_ENV 1 QUICPERF_BAD_ENV_SETTING)
+      list(GET QUICPERF_BAD_ENV 2 QUICPERF_BAD_ENV_MESSAGE)
+      add_test(NAME env_rejects_bad_${QUICPERF_BAD_ENV_NAME} COMMAND picoperf client syscall loopback download)
+      set_tests_properties(env_rejects_bad_${QUICPERF_BAD_ENV_NAME} PROPERTIES TIMEOUT 10
+        ENVIRONMENT "${QUICPERF_BAD_ENV_SETTING}"
+        PASS_REGULAR_EXPRESSION "${QUICPERF_BAD_ENV_MESSAGE}")
+    endforeach()
   endif()
   # The udp_gro label reports QUICPERF_UDP_GRO, independently of QUICPERF_UDP_GSO.
   foreach(QUICPERF_LABEL_TARGET IN ITEMS picoperf noqperf tquicperf xquicperf)

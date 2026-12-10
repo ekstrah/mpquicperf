@@ -124,12 +124,13 @@ static uint64_t envU64(const char *name, uint64_t fallback)
   char *end = nullptr;
   uint64_t parsed = strtoull(value, &end, 10);
 
-  if (errno != 0 || end == value || *end != '\0' || parsed == 0)
+  if (errno != 0 || end == value || *end != '\0' || value[0] == '-')
   {
-    return fallback;
+    fprintf(stderr, "%s must be an unsigned integer\n", name);
+    exit(2);
   }
 
-  return parsed;
+  return parsed == 0 ? fallback : parsed; // 0 selects the default
 }
 
 static bool envFlag(const char *name, bool fallback)
@@ -149,7 +150,8 @@ static bool envFlag(const char *name, bool fallback)
   {
     return false;
   }
-  return fallback;
+  fprintf(stderr, "%s must be 0 or 1\n", name);
+  exit(2);
 }
 
 static uint16_t envPort(const char *name, uint16_t fallback)
@@ -387,11 +389,26 @@ static void configureBenchmarkProfiles(std::string_view requestedNetwork)
   {
     applyBenchmarkBdpWindowProfile();
   }
-  else
+  else if (strcmp(benchmarkWindowProfile, "default") == 0)
   {
     benchmarkConnectionWindow = benchmarkDefaultConnectionWindow;
     benchmarkStreamWindow = benchmarkDefaultStreamWindow;
-    benchmarkWindowProfile = "default";
+  }
+  else
+  {
+    fprintf(stderr, "QUICPERF_WINDOW_PROFILE must be default, large, bdp or wan-bdp\n");
+    exit(2);
+  }
+
+  static constexpr const char *congestionProfiles[] = {
+      "path-auto", "auto", "bbr", "cubic", "loopback-cubic", "none", "aggressive",
+      "dcubic", "newreno", "reno", "prague", "c4"};
+  if (std::none_of(std::begin(congestionProfiles), std::end(congestionProfiles),
+                   [](const char *profile) { return strcmp(benchmarkCongestionProfile, profile) == 0; }))
+  {
+    fprintf(stderr, "QUICPERF_CONGESTION_PROFILE must be path-auto, auto, bbr, cubic, loopback-cubic, none, "
+                    "aggressive, dcubic, newreno, reno, prague or c4\n");
+    exit(2);
   }
 }
 
