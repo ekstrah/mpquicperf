@@ -42,15 +42,7 @@ static inline const char *benchmarkPicoquicCongestionAlgorithmName(void)
   if (strcmp(benchmarkCongestionProfile, "path-auto") == 0 ||
       strcmp(benchmarkCongestionProfile, "auto") == 0)
   {
-    if (strcmp(benchmarkPathProfile, "dc-fabric-10g") == 0)
-    {
-      return "cubic";
-    }
     return "bbr";
-  }
-  if (strcmp(benchmarkCongestionProfile, "cubic") == 0)
-  {
-    return "cubic";
   }
   if (strcmp(benchmarkCongestionProfile, "dcubic") == 0)
   {
