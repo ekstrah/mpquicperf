@@ -1002,8 +1002,10 @@ int main(int argc, char *argv[])
 
           releaseClientHarness(threadIndex);
 
+          // The window is the resumed handshake plus stream creation. Client
+          // setup and the cleanup exchange stay outside it.
           uint64_t resumedConfirmed = 0;
-          auto start = std::chrono::steady_clock::now();
+          std::chrono::steady_clock::duration measured{};
           for (uint64_t connectionIndex = 0; connectionIndex < targetConnections; ++connectionIndex)
           {
             QuicLibrary<mode> *measuredClient = libraryForChoice<mode>();
@@ -1017,8 +1019,10 @@ int main(int argc, char *argv[])
               fprintf(stderr, "%s: failed to import resumption state before measured connection\n", benchmarkLibrary());
               abort();
             }
+            const auto start = std::chrono::steady_clock::now();
             measuredClient->connectToServer((struct sockaddr *)server_in6);
             measuredClient->openStream();
+            measured += std::chrono::steady_clock::now() - start;
             const bool resumed = measuredClient->connectionWasResumed();
             if (!resumed)
             {
@@ -1035,8 +1039,7 @@ int main(int argc, char *argv[])
             benchmarkRecordResumptionResult(resumed, false, false, false);
             deferClientDelete(threadIndex, measuredClient);
           }
-          auto end = std::chrono::steady_clock::now();
-          const double time = std::chrono::duration<double>(end - start).count();
+          const double time = std::chrono::duration<double>(measured).count();
           const double connectionsPerSecond = static_cast<double>(targetConnections) / time;
           const char *proofLabel = resumptionProofLabels[threadIndex].empty()
                                        ? "adapter_api"
@@ -1115,7 +1118,9 @@ int main(int argc, char *argv[])
         const uint64_t targetConnections = std::max<uint64_t>(1, benchmarkTargetConnections);
         releaseClientHarness(threadIndex);
 
-        auto start = std::chrono::steady_clock::now();
+        // The window is the handshake plus stream creation. Client setup and
+        // the cleanup exchange stay outside it.
+        std::chrono::steady_clock::duration measured{};
 
         for (uint64_t connectionIndex = 0; connectionIndex < targetConnections; ++connectionIndex)
         {
@@ -1129,16 +1134,17 @@ int main(int argc, char *argv[])
             activeClient->instanceSetup(clientPortForOffset("connect", threadIndex, connectionIndex, localOffset), extraArgc, extraArgv);
           }
 
+          const auto start = std::chrono::steady_clock::now();
           activeClient->connectToServer((struct sockaddr *)server_in6);
           activeClient->openStream();
+          measured += std::chrono::steady_clock::now() - start;
           activeClient->startPerfTest(benchmarkConnectCleanupBytes);
           activeClient->postPerfTest();
           deferClientDelete(threadIndex, activeClient);
         }
         client = nullptr;
 
-        auto end = std::chrono::steady_clock::now();
-        double time = std::chrono::duration<double>(end - start).count();
+        double time = std::chrono::duration<double>(measured).count();
         const double connectionsPerSecond = static_cast<double>(targetConnections) / time;
 
         printf("quicperf_thread library=%s scenario=%s role=client network=%s address=%s local_address=%s remote_address=%s path_profile=%s thread=%u connections=%" PRIu64 " seconds=%.9f connections_per_second=%.6f\n",

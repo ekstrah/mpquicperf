@@ -115,6 +115,13 @@ Rate workloads use duration mode by policy: `download`, `upload`,
 hold time. Connection lifecycle rows cap each measured sample at 128 handshakes
 to keep one process sample from becoming a lifecycle-churn stress test.
 
+`connect` and `resumed_connect` time only the handshake and the stream creation
+of each connection, summed over the connections. Client setup, the cleanup
+exchange and the terminal drain are outside the window, so the `seconds` and
+`wall_seconds` fields of these rows hold that sum and not the elapsed wall time.
+Upstream quicperf times the whole connection lifecycle; its numbers for these
+rows are not comparable with this fork's.
+
 This follows established benchmark practice: warmup/calibration/scout work is
 separate from measured data, and repeated reruns until significance are avoided.
 Sources: Google Benchmark user guide
