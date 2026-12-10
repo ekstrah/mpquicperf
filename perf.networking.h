@@ -560,6 +560,15 @@ struct NetworkPathEndpoint {
   uint16_t port;
 };
 
+// UDP datagrams and UDP payload bytes that one path socket sent and received.
+// Sent packets are counted after loss injection, when they are handed to the kernel.
+struct NetworkPathCounters {
+  uint64_t packetsSent = 0;
+  uint64_t bytesSent = 0;
+  uint64_t packetsReceived = 0;
+  uint64_t bytesReceived = 0;
+};
+
 template <Mode mode>
 class NetworkHub {
 private:
@@ -581,6 +590,7 @@ private:
 
   struct io_uring ring;
   std::vector<std::unique_ptr<UDPSocket>> sockets; // one per path, index = path
+  std::vector<NetworkPathCounters> pathCounters;   // one per path, index = path
 
   void setCallbackData(struct io_uring_sqe *sqe, uint8_t op, void *data)
   {
@@ -759,10 +769,12 @@ private:
                              void *payload, size_t payloadLength, uint16_t groSegmentSize, Consumer& msgConsumer)
   {
     view.path = path;
+    pathCounters[path].bytesReceived += payloadLength;
     if (groSegmentSize == 0 || payloadLength <= groSegmentSize)
     {
       view.setExternalView(sourceAddress, sourceAddressLen, payload, payloadLength);
       benchmarkRecordUdpPacketsReceived(1);
+      ++pathCounters[path].packetsReceived;
       msgConsumer(&view);
       return;
     }
@@ -777,6 +789,7 @@ private:
       ++delivered;
     }
     benchmarkRecordUdpPacketsReceived(delivered);
+    pathCounters[path].packetsReceived += delivered;
   }
 
   // recvmmsg on one path socket, delivering each received packet with its path.
@@ -969,6 +982,11 @@ public:
     return static_cast<uint16_t>(sockets.size());
   }
 
+  const NetworkPathCounters& countersForPath(uint16_t path) const
+  {
+    return pathCounters[path];
+  }
+
   uint32_t debugSendPoolAvailable(void)
   {
     return sendPool.howManyLeft();
@@ -1033,6 +1051,7 @@ public:
     for (const NetworkPathEndpoint& endpoint : endpoints)
     {
       sockets.emplace_back(std::make_unique<UDPSocket>(endpoint.address, endpoint.port));
+      pathCounters.emplace_back();
       recvPollFds.push_back({.fd = sockets.back()->fd, .events = POLLIN, .revents = 0});
     }
 
@@ -1188,8 +1207,10 @@ public:
         for (int i = 0; i < result; ++i)
         {
           udpPackets += packets->msgs[sent + i].udpPacketCount();
+          pathCounters[path].bytesSent += packets->msgs[sent + i].length();
         }
         benchmarkRecordUdpPacketsSent(udpPackets);
+        pathCounters[path].packetsSent += udpPackets;
         sent += static_cast<uint16_t>(result);
       }
 
@@ -1227,6 +1248,8 @@ public:
         setCallbackData(sqe, IORING_OP_SENDMSG, packets);
         ++packets->sendsInFlight;
         packets->udpPacketsInFlight += packets->msgs[i].udpPacketCount();
+        pathCounters[path].packetsSent += packets->msgs[i].udpPacketCount();
+        pathCounters[path].bytesSent += packets->msgs[i].length();
         ++iouringPendingSendSqes;
         ++iouringOutstandingSendSqes;
       }

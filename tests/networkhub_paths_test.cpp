@@ -110,6 +110,33 @@ static int testTwoPaths(const char *label)
     }
   }
 
+  // Each socket counted what it carried: one 1-byte packet each way per client
+  // path, and both of each on the single server path.
+  for (uint16_t path = 0; ret == 0 && path < 2; ++path)
+  {
+    const NetworkPathCounters& counters = client.countersForPath(path);
+    if (counters.packetsSent != 1 || counters.bytesSent != 1 ||
+        counters.packetsReceived != 1 || counters.bytesReceived != 1)
+    {
+      fprintf(stderr, "%s: client path %u counted %" PRIu64 " packets/%" PRIu64 " bytes sent, %" PRIu64 " packets/%" PRIu64
+                      " bytes received, expected 1 of each\n",
+              label, path, counters.packetsSent, counters.bytesSent, counters.packetsReceived, counters.bytesReceived);
+      ret = -1;
+    }
+  }
+  if (ret == 0)
+  {
+    const NetworkPathCounters& counters = server.countersForPath(0);
+    if (counters.packetsSent != 2 || counters.bytesSent != 2 ||
+        counters.packetsReceived != 2 || counters.bytesReceived != 2)
+    {
+      fprintf(stderr, "%s: server counted %" PRIu64 " packets/%" PRIu64 " bytes sent, %" PRIu64 " packets/%" PRIu64
+                      " bytes received, expected 2 of each\n",
+              label, counters.packetsSent, counters.bytesSent, counters.packetsReceived, counters.bytesReceived);
+      ret = -1;
+    }
+  }
+
   fprintf(stderr, "%s: %s\n", label, ret == 0 ? "ok" : "FAILED");
   return ret;
 }
