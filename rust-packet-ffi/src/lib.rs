@@ -683,6 +683,7 @@ macro_rules! proto_engine {
                 base_us: u64,
                 base_instant: Instant,
                 tls_verify_peer: bool,
+                resumption_insert_baseline: u64,
                 resumption_take_baseline: u64,
                 resumption_early_take_baseline: u64,
             }
@@ -780,6 +781,7 @@ macro_rules! proto_engine {
                         base_us: config.now_us,
                         base_instant: Instant::now(),
                         tls_verify_peer: config.tls_verify_peer,
+                        resumption_insert_baseline: 0,
                         resumption_take_baseline: 0,
                         resumption_early_take_baseline: 0,
                     })
@@ -976,6 +978,9 @@ macro_rules! proto_engine {
                         .client_config
                         .clone()
                         .ok_or_else(|| "connect called on server endpoint".to_string())?;
+                    // Tickets counted after this point come from this connection.
+                    self.resumption_insert_baseline =
+                        shared_session_store_inserted(self.tls_verify_peer);
                     let (ch, conn) = self
                         .endpoint
                         .connect(now, config, remote, "localhost")
@@ -1098,7 +1103,8 @@ macro_rules! proto_engine {
                             shared_session_store_early_taken(self.tls_verify_peer)
                         );
                     }
-                    Ok(shared_session_store_inserted(self.tls_verify_peer) > 0)
+                    Ok(shared_session_store_inserted(self.tls_verify_peer)
+                        > self.resumption_insert_baseline)
                 }
 
                 fn import_resumption_state(

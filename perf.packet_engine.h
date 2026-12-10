@@ -2925,12 +2925,17 @@ public:
   {
     if constexpr (mode & Mode::client)
     {
-      drainTerminalPackets(1000, 1000);
+      // Wait up to about 1 s for this connection's session ticket.
       std::array<uint8_t, 64 * 1024> serialized = {};
       size_t len = 0;
-      int result = Abi::exportResumptionState(
-          engine, connection, serialized.data(), serialized.size(), &len, nowUs());
-      check(result);
+      int result = 0;
+      for (int i = 0; i < 1000 && result != 1; ++i)
+      {
+        pumpOnce(1000);
+        result = Abi::exportResumptionState(
+            engine, connection, serialized.data(), serialized.size(), &len, nowUs());
+        check(result);
+      }
       if (result != 1)
       {
         return false;
@@ -3096,7 +3101,7 @@ public:
   {
     if constexpr (mode & Mode::client)
     {
-      if (benchmarkIsResumptionScenario() ||
+      if (benchmarkIsZeroRttReqResp() ||
           benchmarkScenarioIsGenericStreamWorkload(benchmarkScenario))
       {
         drainTerminalPackets(1000, 1000);
