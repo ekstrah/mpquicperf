@@ -665,7 +665,6 @@ macro_rules! proto_engine {
                 conn: proto::Connection,
                 connected: bool,
                 accepted_streams: VecDeque<u64>,
-                closed: bool,
             }
 
             struct Outbound {
@@ -845,7 +844,6 @@ macro_rules! proto_engine {
                                     conn,
                                     connected: false,
                                     accepted_streams: VecDeque::new(),
-                                    closed: false,
                                 },
                             );
                             self.accepted_connections.push_back(ch.0 as u64);
@@ -909,6 +907,8 @@ macro_rules! proto_engine {
                             }
                         }
 
+                        let is_client = self.client_config.is_some();
+                        let mut lost = None;
                         for (ch, event) in app_events {
                             if let Some(state) = self.connections.get_mut(&ch) {
                                 #[allow(unreachable_patterns)]
@@ -917,8 +917,22 @@ macro_rules! proto_engine {
                                         state.connected = true;
                                         had_progress = true;
                                     }
-                                    proto::Event::ConnectionLost { .. } => {
-                                        state.closed = true;
+                                    // A client never expects to lose its connection.
+                                    // A server sees clients leave or go silent; only
+                                    // a loss it detected itself is a failure.
+                                    proto::Event::ConnectionLost { reason } => {
+                                        let peer_left = matches!(
+                                            reason,
+                                            proto::ConnectionError::ConnectionClosed(_)
+                                                | proto::ConnectionError::ApplicationClosed(_)
+                                                | proto::ConnectionError::Reset
+                                                | proto::ConnectionError::TimedOut
+                                        );
+                                        if is_client || !peer_left {
+                                            lost = Some(format!(
+                                                "connection lost: {reason}"
+                                            ));
+                                        }
                                         had_progress = true;
                                     }
                                     proto::Event::Stream(proto::StreamEvent::Opened { dir })
@@ -961,6 +975,9 @@ macro_rules! proto_engine {
 
                         for (transmit, bytes) in transmits {
                             self.queue_transmit(transmit, &bytes);
+                        }
+                        if let Some(error) = lost {
+                            return Err(error);
                         }
 
                         if !had_progress || !self.outbound.is_empty() {
@@ -1005,7 +1022,6 @@ macro_rules! proto_engine {
                             conn,
                             connected: false,
                             accepted_streams: VecDeque::new(),
-                            closed: false,
                         },
                     );
                     Ok(ch.0 as u64)
@@ -1848,6 +1864,54 @@ mod tests {
 
     // A server answers an Initial-sized packet of an unknown QUIC version with
     // Version Negotiation, sent from the buffer Endpoint::handle wrote.
+    // A client connection that the peer never answers times out, and the
+    // engine reports the loss instead of staying "not connected" for ever.
+    #[test]
+    fn client_reports_a_lost_connection() {
+        let tls = concat!(env!("CARGO_MANIFEST_DIR"), "/../tls");
+        let cert = CString::new(format!("{tls}/bench.cert.pem")).unwrap();
+        let key = CString::new(format!("{tls}/bench.key.pem")).unwrap();
+        let chain = CString::new(format!("{tls}/bench.chain.pem")).unwrap();
+        let config = QpfConfig {
+            library: QPF_LIBRARY_NOQ,
+            is_server: false,
+            local_addr: qpf_from_socket("[::1]:5001".parse().unwrap()),
+            cert_path: cert.as_ptr(),
+            key_path: key.as_ptr(),
+            chain_path: chain.as_ptr(),
+            tls_verify_peer: false,
+            use_bbr: false,
+            connection_window: 1 << 20,
+            stream_window: 1 << 20,
+            max_bidi_streams: 1,
+            max_uni_streams: 0,
+            idle_timeout_ms: 1000,
+            udp_payload_size: 1452,
+            now_us: 1,
+        };
+        let mut engine = noq_engine::NoqEngine::new(&config).expect("client engine");
+        let conn = engine
+            .connect("[::1]:4433".parse().unwrap(), 2)
+            .expect("connect");
+
+        let mut out = [0u8; 1500];
+        let mut lost = None;
+        for step in 1..=50u64 {
+            let now_us = step * 100_000; // 5 s in all, with a 1 s idle timeout
+            let result = (|| {
+                while engine.poll_transmit(now_us, &mut out)?.is_some() {}
+                engine.on_timeout(now_us)?;
+                engine.is_connected(conn, now_us)
+            })();
+            if let Err(error) = result {
+                lost = Some(error);
+                break;
+            }
+        }
+        let error = lost.expect("the engine reports the lost connection");
+        assert!(error.contains("connection lost"), "{error}");
+    }
+
     #[test]
     fn server_answers_unknown_version_with_version_negotiation() {
         let tls = concat!(env!("CARGO_MANIFEST_DIR"), "/../tls");
