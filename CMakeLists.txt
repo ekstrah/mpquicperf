@@ -208,9 +208,9 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "${QUICPERF_BAD_ENV_MESSAGE}")
     endforeach()
   endif()
-  # Multipath: picoquic and noq carry a download on two paths; an adapter without
+  # Multipath: picoquic, noq and XQUIC carry a download on two paths; an adapter without
   # multipath reports the row as unsupported and never runs it single-path.
-  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf)
+  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf xquicperf)
     if(TARGET ${QUICPERF_MULTIPATH_TARGET})
       add_test(NAME multipath_${QUICPERF_MULTIPATH_TARGET}
         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>

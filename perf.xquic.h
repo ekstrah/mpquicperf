@@ -408,7 +408,23 @@ private:
     }
   }
 
-  static ssize_t sendOne(const unsigned char *buf, size_t size, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
+  // Multipath: socket i of the client carries the path whose ID is pathIds[i].
+  // A server has one socket.
+  std::vector<uint64_t> pathIds = {XQC_INITIAL_PATH_ID};
+
+  uint16_t socketForPathId(uint64_t pathId) const
+  {
+    for (uint16_t path = 1; path < pathIds.size() && path < networkHub->pathCount(); ++path)
+    {
+      if (pathIds[path] == pathId)
+      {
+        return path;
+      }
+    }
+    return 0;
+  }
+
+  static ssize_t sendOne(uint64_t pathId, const unsigned char *buf, size_t size, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
   {
     auto self = static_cast<Xquic<mode> *>(userData);
     if (self == nullptr)
@@ -442,6 +458,7 @@ private:
     memcpy(packet->buffer(), buf, size);
     packet->setLength(size);
     packet->copyInAddress(peerAddr);
+    packet->path = self->socketForPathId(pathId);
     batch->count = 1;
     self->networkHub->sendBatch(batch);
 
@@ -450,12 +467,12 @@ private:
 
   static ssize_t writeSocket(const unsigned char *buf, size_t size, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
   {
-    return sendOne(buf, size, peerAddr, peerAddrLen, userData);
+    return sendOne(XQC_INITIAL_PATH_ID, buf, size, peerAddr, peerAddrLen, userData);
   }
 
   static ssize_t writeSocketEx(uint64_t pathId, const unsigned char *buf, size_t size, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
   {
-    return sendOne(buf, size, peerAddr, peerAddrLen, userData);
+    return sendOne(pathId, buf, size, peerAddr, peerAddrLen, userData);
   }
 
   ServerStreamState *newServerStreamState(xqc_stream_t *activeStream, DatagramConnState *datagramState = nullptr)
@@ -1552,11 +1569,17 @@ private:
 
   static ssize_t writeMmsg(const struct iovec *iov, unsigned int vlen, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
   {
+    return writeMmsgEx(XQC_INITIAL_PATH_ID, iov, vlen, peerAddr, peerAddrLen, userData);
+  }
+
+  static ssize_t writeMmsgEx(uint64_t pathId, const struct iovec *iov, unsigned int vlen, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
+  {
     auto self = static_cast<Xquic<mode> *>(userData);
     if (self == nullptr)
     {
       return XQC_SOCKET_ERROR;
     }
+    const uint16_t path = self->socketForPathId(pathId);
 
     MultiUDPContext *batch = nullptr;
     unsigned int sent = 0;
@@ -1590,6 +1613,7 @@ private:
       memcpy(packet->buffer(), iov[sent].iov_base, iov[sent].iov_len);
       packet->setLength(iov[sent].iov_len);
       packet->copyInAddress(peerAddr);
+      packet->path = path;
       ++batch->count;
 
       if (batch->isFull())
@@ -1620,11 +1644,6 @@ private:
     return static_cast<ssize_t>(sent);
   }
 
-  static ssize_t writeMmsgEx(uint64_t pathId, const struct iovec *iov, unsigned int vlen, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)
-  {
-    return writeMmsg(iov, vlen, peerAddr, peerAddrLen, userData);
-  }
-
   static int serverAccept(xqc_engine_t *engine, xqc_connection_t *connection, const xqc_cid_t *acceptedCid, void *userData)
   {
     auto self = static_cast<Xquic<mode> *>(userData);
@@ -1643,7 +1662,7 @@ private:
 
   static ssize_t statelessReset(const unsigned char *buf, size_t size, const struct sockaddr *peerAddr, socklen_t peerAddrLen, const struct sockaddr *localAddr, socklen_t localAddrLen, void *userData)
   {
-    return sendOne(buf, size, peerAddr, peerAddrLen, userData);
+    return sendOne(XQC_INITIAL_PATH_ID, buf, size, peerAddr, peerAddrLen, userData);
   }
 
   static void updateCid(xqc_connection_t *connection, const xqc_cid_t *retireCid, const xqc_cid_t *newCid, void *userData)
@@ -3251,6 +3270,12 @@ private:
     settings.max_streams_bidi = benchmarkMaxBidiStreams;
     settings.max_streams_uni = benchmarkMaxUniStreams;
     settings.max_datagram_frame_size = benchmarkUdpPayloadSize;
+    if (benchmarkPathCount > 1)
+    {
+      settings.enable_multipath = 1;
+      settings.multipath_version = XQC_MULTIPATH_10;
+      settings.init_max_path_id = benchmarkPathCount;
+    }
     return settings;
   }
 
@@ -3406,8 +3431,8 @@ private:
             engine,
             msg->buffer(),
             msg->msg_len,
-            networkHub->socket().address(),
-            networkHub->socket().addressLen,
+            networkHub->socket(msg->path).address(),
+            networkHub->socket(msg->path).addressLen,
             msg->address(),
             sizeof(struct sockaddr_in6),
             timeNowUs(),
@@ -3764,8 +3789,86 @@ public:
 
   void instanceSetup(uint16_t localPort, int argc, char *argv[])
   {
-    networkHub = new NetworkHub<mode>(localPort);
+    if ((mode & Mode::client) && benchmarkPathCount > 1)
+    {
+      if (localPort != 0)
+      {
+        // ponytail: ephemeral ports only; give each path a port stride when fixed client ports are needed with multipath
+        fprintf(stderr, "xquic: QUICPERF_PATHS > 1 needs ephemeral client ports\n");
+        exit(2);
+      }
+      networkHub = new NetworkHub<mode>(std::vector<NetworkPathEndpoint>(benchmarkPathCount, NetworkPathEndpoint{localAddress, 0}));
+    }
+    else
+    {
+      networkHub = new NetworkHub<mode>(localPort);
+    }
     createEngine();
+  }
+
+  // Multipath: create one path per extra client socket and wait until the
+  // client has received a packet on each of them.
+  void openExtraPaths(void)
+  {
+    if (networkHub->pathCount() < 2 || closed)
+    {
+      return;
+    }
+    if (!multipathWasNegotiated())
+    {
+      fprintf(stderr, "xquic: multipath was not negotiated\n");
+      abort();
+    }
+    const uint64_t deadlineUs = timeNowUs() + 5'000'000;
+    auto pathsInUse = [&]() -> size_t {
+      const xqc_conn_stats_t stats = xqc_conn_get_stats(engine, &cid);
+      size_t inUse = 0;
+      for (const xqc_path_metrics_t& metrics : stats.paths_info)
+      {
+        const bool ours = std::find(pathIds.begin(), pathIds.end(), metrics.path_id) != pathIds.end();
+        inUse += ours && metrics.path_pkt_recv_count > 0 ? 1 : 0;
+      }
+      return inUse;
+    };
+    while (pathIds.size() < networkHub->pathCount() || pathsInUse() < networkHub->pathCount())
+    {
+      if (pathIds.size() < networkHub->pathCount())
+      {
+        // Refused until the peer has issued a connection ID for the path.
+        uint64_t pathId = 0;
+        if (xqc_conn_create_path(engine, &cid, &pathId, 0) == XQC_OK)
+        {
+          pathIds.push_back(pathId);
+        }
+      }
+      if (timeNowUs() > deadlineUs || closed)
+      {
+        fprintf(stderr, "xquic: %zu of %u paths in use after 5 s (%zu created)\n", pathsInUse(), networkHub->pathCount(),
+                pathIds.size());
+        abort();
+      }
+      advance(1);
+    }
+  }
+
+  bool supportsMultipath(void) const override
+  {
+    return true;
+  }
+
+  bool multipathWasNegotiated(void) const override
+  {
+    return engine != nullptr && xqc_conn_get_stats(engine, &cid).enable_multipath != 0;
+  }
+
+  uint16_t pathCount(void) const override
+  {
+    return networkHub->pathCount();
+  }
+
+  NetworkPathCounters countersForPath(uint16_t path) const override
+  {
+    return networkHub->countersForPath(path);
   }
 
   void connectToServer(struct sockaddr *address)
@@ -3820,6 +3923,7 @@ public:
       {
         advance(1);
       }
+      openExtraPaths();
       updateZeroRttStats();
     }
   }

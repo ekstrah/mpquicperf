@@ -123,13 +123,13 @@ negotiated and each path carried at least 1% of the bytes that the client's
 sockets sent and received; the shared I/O layer counts them, and the client
 prints them on a `quicperf_multipath` line. Otherwise the client stops without
 a result. Adapters without multipath report the row as unsupported. Today
-`picoperf` and `noqperf` support it, for the scenarios that run one connection
+`picoperf`, `noqperf` and `xquicperf` support it, for the scenarios that run one connection
 per client thread; `connect`, `resumed_connect`, `zero_rtt_reqresp` and
 `idle_footprint` are not wired. noq tells paths apart by remote address and
 local IP address, so a `noqperf` server listens on one port per path
 (`QUICPERF_SERVER_PORT` + path index) and path i joins client socket i with
-server port i. A `picoperf` server keeps one port, and the client's sockets
-tell its paths apart.
+server port i. `picoperf` and `xquicperf` servers keep one port, and the
+client's sockets tell their paths apart.
 
 `connect` and `resumed_connect` time only the handshake and the stream creation
 of each connection, summed over the connections. Client setup, the cleanup
