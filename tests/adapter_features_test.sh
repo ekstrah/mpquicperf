@@ -2,7 +2,7 @@
 # Usage: adapter_features_test.sh <perf binary>
 # The udp_gro label on the result line reports QUICPERF_UDP_GRO, whatever
 # QUICPERF_UDP_GSO is, and the default congestion profile selects CUBIC on the
-# dc-fabric-10g path profile. Each case runs a 1 MiB loopback download.
+# dc-fabric-10g path profile. picoquic's BDP seed is off unless requested. Each case runs a 1 MiB loopback download.
 set -u
 bin=$1
 port=$((20000 + RANDOM % 20000))
@@ -32,4 +32,8 @@ check 1 0 udp_gro=off
 check 1 1 udp_gro=on
 check 0 1 udp_gro=on
 QUICPERF_PATH_PROFILE=dc-fabric-10g check 1 1 cc=cubic
+case $bin in
+  *picoperf) # the path-derived seed is opt-in, even with path metadata
+    QUICPERF_PATH_PROFILE=lte-good QUICPERF_PATH_RTT_US=50000 QUICPERF_PATH_MAX_RATE_BPS=50000000 check 1 1 bdp_seed=off ;;
+esac
 exit $fail

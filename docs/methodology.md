@@ -166,15 +166,16 @@ for non-loopback targeted A/B runs, explicit values `cubic`, `dcubic`,
 The `path-auto` profile is a benchmark policy for short-transfer WAN rows: it
 selects `cubic` on the 10G/0.5ms datacenter profile and current BBR elsewhere
 where the library exposes BBR.
-When RTT and configured rate metadata are available, `path-auto` also enables
-picoquic's BDP/cwnd seed on non-loopback profiles and applies it
-immediately to the sender. This is a benchmark policy for known simulated paths,
-not an assertion that an unknown fresh Internet path can safely start at that
-window. Picoquic packet-train mode and the BDP transport extension are
+Picoquic's BDP/cwnd seed is off by default, because only picoquic has it and a
+default must not favor one library. Upstream quicperf enables it under
+`path-auto`. `QUICPERF_PICOQUIC_BDP_SEED=1` enables the path-derived seed on
+non-loopback profiles that have RTT and rate metadata, for picoquic-only A/B
+runs; it is then applied immediately to the sender unless
+`QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE=0`. This is a policy for known simulated
+paths, not an assertion that an unknown fresh Internet path can safely start at
+that window. Picoquic packet-train mode and the BDP transport extension are
 controlled by `QUICPERF_PICOQUIC_PACKET_TRAIN` and
-`QUICPERF_PICOQUIC_BDP_FRAME`; `QUICPERF_PICOQUIC_BDP_SEED=0` disables the
-path-derived seed and `QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE=0` disables
-immediate sender seeding for A/B runs. The shared picoquic transfer includes a
+`QUICPERF_PICOQUIC_BDP_FRAME`. The shared picoquic transfer includes a
 one-byte app completion exchange after payload delivery so impaired-path rows
 require client-side receipt, not merely server-side enqueue.
 

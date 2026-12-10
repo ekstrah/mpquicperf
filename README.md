@@ -182,14 +182,13 @@ non-loopback WAN runs, `QUICPERF_CONGESTION_PROFILE=path-auto` selects `cubic`
 on the 10G/0.5ms datacenter profile and current BBR elsewhere where the library
 exposes BBR. `picoperf` also accepts picoquic-specific `dcubic`, `newreno`,
 `prague`, or `c4` values for targeted controller A/B runs.
-`path-auto` also enables picoquic's BDP/cwnd seed on non-loopback
-path profiles when RTT and rate metadata are available, and applies that seed
-immediately to the sender so 1 MiB fresh downloads do not spend most of the row
-waiting for ACK-derived seed validation. `QUICPERF_PICOQUIC_PACKET_TRAIN=1`
-enables picoquic packet-train mode, `QUICPERF_PICOQUIC_BDP_FRAME=0` disables
-picoquic's BDP transport extension for A/B runs,
-`QUICPERF_PICOQUIC_BDP_SEED=0` disables the path-derived seed, and
-`QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE=0` disables immediate sender seeding. The
+Picoquic's BDP/cwnd seed is off by default, so that no library starts with a
+path-derived window the others lack. `QUICPERF_PICOQUIC_BDP_SEED=1` enables it
+on non-loopback path profiles that have RTT and rate metadata, for
+picoquic-only A/B runs, and `QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE=0` then
+disables immediate sender seeding. `QUICPERF_PICOQUIC_PACKET_TRAIN=1`
+enables picoquic packet-train mode and `QUICPERF_PICOQUIC_BDP_FRAME=0` disables
+picoquic's BDP transport extension for A/B runs. The
 shared picoquic transfer waits for an
 application-level completion exchange so lossy WAN rows cannot pass because the
 server exited after enqueueing data that the client never received.

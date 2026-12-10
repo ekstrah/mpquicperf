@@ -373,16 +373,10 @@ static void configureBenchmarkProfiles(std::string_view requestedNetwork)
   benchmarkPathMaxRateBps = envU64("QUICPERF_PATH_MAX_RATE_BPS", std::max(benchmarkPathDownlinkBps, benchmarkPathUplinkBps));
   benchmarkPicoquicPacketTrainMode = static_cast<uint32_t>(envFlag("QUICPERF_PICOQUIC_PACKET_TRAIN", false));
   benchmarkPicoquicBdpFrameMode = static_cast<uint32_t>(envFlag("QUICPERF_PICOQUIC_BDP_FRAME", true));
-  const bool pathAutoCongestion =
-      strcmp(benchmarkCongestionProfile, "path-auto") == 0 ||
-      strcmp(benchmarkCongestionProfile, "auto") == 0;
-  const bool pathCanSeedBdp =
-      pathAutoCongestion &&
-      strcmp(benchmarkPathProfile, "loopback") != 0 &&
-      benchmarkPathRttUs != 0 &&
-      benchmarkPathMaxRateBps != 0;
-  benchmarkPicoquicBdpSeedMode = static_cast<uint32_t>(envFlag("QUICPERF_PICOQUIC_BDP_SEED", pathCanSeedBdp));
-  benchmarkPicoquicBdpSeedImmediateMode = static_cast<uint32_t>(envFlag("QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE", pathCanSeedBdp));
+  // The path-derived seed is off unless requested: only picoquic has it, and
+  // a default must not favor one library.
+  benchmarkPicoquicBdpSeedMode = static_cast<uint32_t>(envFlag("QUICPERF_PICOQUIC_BDP_SEED", false));
+  benchmarkPicoquicBdpSeedImmediateMode = static_cast<uint32_t>(envFlag("QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE", benchmarkPicoquicBdpSeedMode != 0));
 
   if (strcmp(benchmarkWindowProfile, "large") == 0)
   {
