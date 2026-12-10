@@ -35,6 +35,7 @@ typedef struct qpf_config_t {
   uint64_t idle_timeout_ms;
   uint32_t udp_payload_size;
   uint64_t now_us;
+  uint32_t max_paths; // more than 1 offers multipath with that many concurrent paths
 } qpf_config_t;
 
 qpf_engine_t *qpf_engine_new(const qpf_config_t *config);
@@ -53,6 +54,11 @@ int qpf_connection_resumed(qpf_engine_t *engine, uint64_t conn_id, uint64_t now_
 int qpf_connection_zero_rtt_attempted(qpf_engine_t *engine, uint64_t conn_id, uint64_t now_us);
 int qpf_connection_zero_rtt_accepted(qpf_engine_t *engine, uint64_t conn_id, uint64_t now_us);
 int qpf_connection_zero_rtt_rejected(qpf_engine_t *engine, uint64_t conn_id, uint64_t now_us);
+
+// Multipath. open_path: 1 opening, 0 not possible yet (call again). extra_paths: 1 if
+// multipath was negotiated, and *count is the number of paths established after the first.
+int qpf_connection_open_path(qpf_engine_t *engine, uint64_t conn_id, const qpf_addr_t *remote, uint64_t now_us);
+int qpf_connection_extra_paths(qpf_engine_t *engine, uint64_t conn_id, uint64_t *count, uint64_t now_us);
 
 int qpf_connection_open_bidi(qpf_engine_t *engine, uint64_t conn_id, uint64_t *stream_id, uint64_t now_us);
 int qpf_connection_accept_bidi(qpf_engine_t *engine, uint64_t conn_id, uint64_t *stream_id, uint64_t now_us);

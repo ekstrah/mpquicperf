@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include "quicperf_rust_packet_ffi.h"
 
 #include <algorithm>
@@ -110,6 +111,14 @@ struct RustPacketAbi {
   {
     return qpf_connection_zero_rtt_rejected(engine, conn, nowUs);
   }
+  static int openPath(engine_t *engine, uint64_t conn, const addr_t *remote, uint64_t nowUs)
+  {
+    return qpf_connection_open_path(engine, conn, remote, nowUs);
+  }
+  static int extraPaths(engine_t *engine, uint64_t conn, uint64_t *count, uint64_t nowUs)
+  {
+    return qpf_connection_extra_paths(engine, conn, count, nowUs);
+  }
   static bool hasPendingAppData(engine_t *)
   {
     return false;
@@ -160,6 +169,47 @@ private:
 
   typename Abi::engine_t *engine = nullptr;
   uint64_t connection = UINT64_MAX;
+  // Multipath: path i joins client socket i and server port (base port + i),
+  // because the engine tells paths apart by their remote address. The client
+  // picks the socket from the destination port; the server replies from the
+  // socket that last received from that remote.
+  uint16_t serverBasePort = 0;
+  std::map<std::pair<std::array<uint8_t, 16>, uint16_t>, uint16_t> pathOfRemote;
+
+  static std::pair<std::array<uint8_t, 16>, uint16_t> remoteKey(const struct sockaddr_in6& remote)
+  {
+    std::array<uint8_t, 16> address;
+    memcpy(address.data(), remote.sin6_addr.s6_addr, address.size());
+    return {address, remote.sin6_port};
+  }
+
+  uint16_t pathForDestination(const struct sockaddr_in6& destination)
+  {
+    if constexpr (mode & Mode::client)
+    {
+      const uint16_t path = static_cast<uint16_t>(ntohs(destination.sin6_port) - serverBasePort);
+      return path < networkHub->pathCount() ? path : 0;
+    }
+    else
+    {
+      // ponytail: one map lookup per sent packet; cache per connection if it shows in a profile
+      const auto found = pathOfRemote.find(remoteKey(destination));
+      return found == pathOfRemote.end() ? 0 : found->second;
+    }
+  }
+
+  void receivePacket(UDPContext *msg)
+  {
+    if constexpr (mode & Mode::server)
+    {
+      if (networkHub->pathCount() > 1)
+      {
+        pathOfRemote[remoteKey(*msg->template address<struct sockaddr_in6>())] = msg->path;
+      }
+    }
+    typename Abi::addr_t remote = packetAddrFromSockaddr(msg->address());
+    check(Abi::receive(engine, &remote, msg->buffer(), msg->msg_len, nowUs()));
+  }
   uint64_t stream = UINT64_MAX;
   alignas(64) std::array<uint8_t, benchmarkAppChunkSize> buffer = {};
   bool debugTrace = false;
@@ -509,6 +559,10 @@ private:
       struct sockaddr_in6 sockaddr = sockaddrFromPacketAddr(destination);
       packet->setLength(len);
       packet->copyInAddress(reinterpret_cast<const struct sockaddr *>(&sockaddr));
+      if (networkHub->pathCount() > 1)
+      {
+        packet->path = pathForDestination(sockaddr);
+      }
       if constexpr (mode & Mode::client)
       {
         if (datagramContainsQuicZeroRtt(packet->buffer(), len))
@@ -559,8 +613,7 @@ private:
   void drainReadyIncomingPackets(void)
   {
     networkHub->recvmsgWithTimeout(0, [&](UDPContext *msg) -> void {
-      typename Abi::addr_t remote = packetAddrFromSockaddr(msg->address());
-      check(Abi::receive(engine, &remote, msg->buffer(), msg->msg_len, nowUs()));
+      receivePacket(msg);
     });
   }
 
@@ -572,8 +625,7 @@ private:
     timeoutUs = std::min<uint64_t>(timeoutUs, maxWaitUs);
 
     bool timedout = networkHub->recvmsgWithTimeout(static_cast<int64_t>(timeoutUs), [&](UDPContext *msg) -> void {
-      typename Abi::addr_t remote = packetAddrFromSockaddr(msg->address());
-      check(Abi::receive(engine, &remote, msg->buffer(), msg->msg_len, nowUs()));
+      receivePacket(msg);
     });
 
     uint64_t afterIoUs = nowUs();
@@ -2810,7 +2862,28 @@ public:
     (void)argc;
     (void)argv;
     std::fill(buffer.begin(), buffer.end(), 0x7);
-    networkHub = new NetworkHub<mode>(localPort);
+    if (benchmarkPathCount > 1)
+    {
+      std::vector<NetworkPathEndpoint> endpoints(benchmarkPathCount, NetworkPathEndpoint{localAddress, 0});
+      if constexpr (mode & Mode::server)
+      {
+        for (uint32_t path = 0; path < benchmarkPathCount; ++path)
+        {
+          endpoints[path].port = static_cast<uint16_t>(localPort + path);
+        }
+      }
+      else if (localPort != 0)
+      {
+        // ponytail: ephemeral ports only; give each path a port stride when fixed client ports are needed with multipath
+        fprintf(stderr, "%s: QUICPERF_PATHS > 1 needs ephemeral client ports\n", Abi::label);
+        exit(2);
+      }
+      networkHub = new NetworkHub<mode>(endpoints);
+    }
+    else
+    {
+      networkHub = new NetworkHub<mode>(localPort);
+    }
     debugTrace = std::getenv("QUICPERF_PACKET_DEBUG") != nullptr;
     stallTrace = std::getenv("QUICPERF_PACKET_STALL_DEBUG") != nullptr;
 
@@ -2830,6 +2903,7 @@ public:
     config.idle_timeout_ms = benchmarkIdleTimeoutMs;
     config.udp_payload_size = benchmarkUdpPayloadSize;
     config.now_us = nowUs();
+    config.max_paths = benchmarkPathCount;
     engine = Abi::engineNew(&config);
     if (engine == nullptr)
     {
@@ -2849,7 +2923,70 @@ public:
       {
         pumpOnce();
       }
+      openExtraPaths(address);
     }
+  }
+
+  // Multipath: open one path per extra client socket, to the server port of
+  // that path, and wait until each is established.
+  void openExtraPaths(struct sockaddr *address)
+  {
+    if (networkHub->pathCount() < 2)
+    {
+      return;
+    }
+    struct sockaddr_in6 server = *reinterpret_cast<struct sockaddr_in6 *>(address);
+    serverBasePort = ntohs(server.sin6_port);
+    const uint64_t deadlineUs = nowUs() + 5'000'000;
+    uint16_t opened = 1;
+    uint64_t established = 0;
+    while (established + 1 < networkHub->pathCount())
+    {
+      const int negotiated = Abi::extraPaths(engine, connection, &established, nowUs());
+      check(negotiated);
+      if (negotiated != 1)
+      {
+        fprintf(stderr, "%s: multipath was not negotiated\n", Abi::label);
+        abort();
+      }
+      if (opened < networkHub->pathCount())
+      {
+        server.sin6_port = htons(static_cast<uint16_t>(serverBasePort + opened));
+        typename Abi::addr_t remote = packetAddrFromSockaddr(reinterpret_cast<struct sockaddr *>(&server));
+        const int result = Abi::openPath(engine, connection, &remote, nowUs());
+        check(result);
+        opened += result == 1 ? 1 : 0;
+      }
+      pumpOnce(1000);
+      check(Abi::extraPaths(engine, connection, &established, nowUs()));
+      if (nowUs() > deadlineUs)
+      {
+        fprintf(stderr, "%s: %" PRIu64 " of %u extra paths established after 5 s\n", Abi::label, established,
+                networkHub->pathCount() - 1);
+        abort();
+      }
+    }
+  }
+
+  bool supportsMultipath(void) const override
+  {
+    return true;
+  }
+
+  bool multipathWasNegotiated(void) const override
+  {
+    uint64_t established = 0;
+    return connection != UINT64_MAX && Abi::extraPaths(engine, connection, &established, nowUs()) == 1;
+  }
+
+  uint16_t pathCount(void) const override
+  {
+    return networkHub->pathCount();
+  }
+
+  NetworkPathCounters countersForPath(uint16_t path) const override
+  {
+    return networkHub->countersForPath(path);
   }
 
   void connectToServerForZeroRtt(struct sockaddr *address) override

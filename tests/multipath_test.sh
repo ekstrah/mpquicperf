@@ -26,6 +26,6 @@ for backend in syscall iouring; do
     fail=1
   fi
   rm -f "$log"
-  port=$((port + 1))
+  port=$((port + 8)) # a server may listen on one port per path
 done
 exit $fail

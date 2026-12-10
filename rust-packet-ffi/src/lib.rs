@@ -47,6 +47,7 @@ pub struct QpfConfig {
     idle_timeout_ms: u64,
     udp_payload_size: u32,
     now_us: u64,
+    max_paths: u32,
 }
 
 #[allow(non_camel_case_types)]
@@ -98,6 +99,13 @@ trait PacketEngine {
     fn zero_rtt_rejected(&mut self, _conn_id: u64, _now_us: u64) -> Result<bool, String> {
         Ok(false)
     }
+    /// Opens a path to `remote`. `false`: the peer has not yet issued what the
+    /// path needs (connection IDs, path ID credit); call again later.
+    fn open_path(&mut self, conn_id: u64, remote: SocketAddr, now_us: u64)
+        -> Result<bool, String>;
+    /// `None` if multipath was not negotiated, else the number of paths
+    /// established after the first one.
+    fn extra_paths(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String>;
     fn open_bidi(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String>;
     fn accept_bidi(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String>;
     fn stream_send(
@@ -218,6 +226,23 @@ impl PacketEngine for Engine {
     fn zero_rtt_rejected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
         match self {
             Self::Noq(engine) => engine.zero_rtt_rejected(conn_id, now_us),
+        }
+    }
+
+    fn open_path(
+        &mut self,
+        conn_id: u64,
+        remote: SocketAddr,
+        now_us: u64,
+    ) -> Result<bool, String> {
+        match self {
+            Self::Noq(engine) => engine.open_path(conn_id, remote, now_us),
+        }
+    }
+
+    fn extra_paths(&mut self, conn_id: u64, now_us: u64) -> Result<Option<u64>, String> {
+        match self {
+            Self::Noq(engine) => engine.extra_paths(conn_id, now_us),
         }
     }
 
@@ -664,6 +689,7 @@ macro_rules! proto_engine {
             struct ConnState {
                 conn: proto::Connection,
                 connected: bool,
+                extra_paths: u64,
                 accepted_streams: VecDeque<u64>,
             }
 
@@ -721,6 +747,9 @@ macro_rules! proto_engine {
                         .enable_segmentation_offload(false);
                     if config.use_bbr {
                         transport.congestion_controller_factory($bbr_expr);
+                    }
+                    if config.max_paths > 1 {
+                        transport.max_concurrent_multipath_paths(config.max_paths);
                     }
                     let transport = Arc::new(transport);
 
@@ -843,6 +872,7 @@ macro_rules! proto_engine {
                                 ConnState {
                                     conn,
                                     connected: false,
+                                    extra_paths: 0,
                                     accepted_streams: VecDeque::new(),
                                 },
                             );
@@ -915,6 +945,12 @@ macro_rules! proto_engine {
                                 match event {
                                     proto::Event::Connected => {
                                         state.connected = true;
+                                        had_progress = true;
+                                    }
+                                    proto::Event::Path(proto::PathEvent::Established { id })
+                                        if id != proto::PathId::ZERO =>
+                                    {
+                                        state.extra_paths += 1;
                                         had_progress = true;
                                     }
                                     // A client never expects to lose its connection.
@@ -1021,6 +1057,7 @@ macro_rules! proto_engine {
                         ConnState {
                             conn,
                             connected: false,
+                            extra_paths: 0,
                             accepted_streams: VecDeque::new(),
                         },
                     );
@@ -1216,6 +1253,50 @@ macro_rules! proto_engine {
                         .get(&ch)
                         .ok_or_else(|| format!("unknown connection {conn_id}"))?;
                     Ok(state.conn.accepted_0rtt())
+                }
+
+                fn open_path(
+                    &mut self,
+                    conn_id: u64,
+                    remote: SocketAddr,
+                    now_us: u64,
+                ) -> Result<bool, String> {
+                    self.drive(now_us)?;
+                    let now = self.now(now_us);
+                    let ch = proto::ConnectionHandle(conn_id as usize);
+                    let state = self
+                        .connections
+                        .get_mut(&ch)
+                        .ok_or_else(|| format!("unknown connection {conn_id}"))?;
+                    // noq tells paths apart by remote address and local IP: each
+                    // path needs its own remote address when the local IP is shared.
+                    match state.conn.open_path(
+                        proto::FourTuple::from_remote(remote),
+                        proto::PathStatus::Available,
+                        now,
+                    ) {
+                        Ok(_) => Ok(true),
+                        Err(proto::PathError::RemoteCidsExhausted)
+                        | Err(proto::PathError::MaxPathIdReached) => Ok(false),
+                        Err(error) => Err(format!("open_path: {error:?}")),
+                    }
+                }
+
+                fn extra_paths(
+                    &mut self,
+                    conn_id: u64,
+                    now_us: u64,
+                ) -> Result<Option<u64>, String> {
+                    self.drive(now_us)?;
+                    let ch = proto::ConnectionHandle(conn_id as usize);
+                    let state = self
+                        .connections
+                        .get(&ch)
+                        .ok_or_else(|| format!("unknown connection {conn_id}"))?;
+                    Ok(state
+                        .conn
+                        .is_multipath_negotiated()
+                        .then_some(state.extra_paths))
                 }
 
                 fn zero_rtt_rejected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
@@ -1692,6 +1773,51 @@ pub extern "C" fn qpf_connection_zero_rtt_rejected(
     }
 }
 
+/// 1: the path is opening; 0: not possible yet, call again; negative: error.
+#[no_mangle]
+pub extern "C" fn qpf_connection_open_path(
+    engine: *mut qpf_engine_t,
+    conn_id: u64,
+    remote: *const QpfAddr,
+    now_us: u64,
+) -> i32 {
+    match ffi_result(|| {
+        let engine = engine_mut(engine)?;
+        let remote = unsafe { remote.as_ref() }.ok_or_else(|| "null remote".to_string())?;
+        engine
+            .engine
+            .open_path(conn_id, socket_from_qpf(remote), now_us)
+            .map(|opened| if opened { 1 } else { 0 })
+    }) {
+        Ok(value) => value,
+        Err(status) => status,
+    }
+}
+
+/// 1: multipath was negotiated and `count` holds the number of paths
+/// established after the first one; 0: not negotiated; negative: error.
+#[no_mangle]
+pub extern "C" fn qpf_connection_extra_paths(
+    engine: *mut qpf_engine_t,
+    conn_id: u64,
+    count: *mut u64,
+    now_us: u64,
+) -> i32 {
+    match ffi_result(|| {
+        let engine = engine_mut(engine)?;
+        Ok(match engine.engine.extra_paths(conn_id, now_us)? {
+            Some(paths) => {
+                unsafe { *count = paths };
+                1
+            }
+            None => 0,
+        })
+    }) {
+        Ok(value) => value,
+        Err(status) => status,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn qpf_connection_open_bidi(
     engine: *mut qpf_engine_t,
@@ -1888,6 +2014,7 @@ mod tests {
             idle_timeout_ms: 1000,
             udp_payload_size: 1452,
             now_us: 1,
+            max_paths: 1,
         };
         let mut engine = noq_engine::NoqEngine::new(&config).expect("client engine");
         let conn = engine
@@ -1934,6 +2061,7 @@ mod tests {
             idle_timeout_ms: 1000,
             udp_payload_size: 1452,
             now_us: 1,
+            max_paths: 1,
         };
         let mut engine = noq_engine::NoqEngine::new(&config).expect("server engine");
 

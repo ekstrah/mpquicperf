@@ -208,18 +208,20 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "${QUICPERF_BAD_ENV_MESSAGE}")
     endforeach()
   endif()
-  # Multipath: picoquic carries a download on two paths; an adapter without
+  # Multipath: picoquic and noq carry a download on two paths; an adapter without
   # multipath reports the row as unsupported and never runs it single-path.
-  if(TARGET picoperf)
-    add_test(NAME multipath_picoperf
-      COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:picoperf>
+  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf)
+    if(TARGET ${QUICPERF_MULTIPATH_TARGET})
+      add_test(NAME multipath_${QUICPERF_MULTIPATH_TARGET}
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(multipath_${QUICPERF_MULTIPATH_TARGET} PROPERTIES TIMEOUT 120)
+    endif()
+  endforeach()
+  if(TARGET tquicperf)
+    add_test(NAME multipath_unsupported_tquicperf COMMAND tquicperf client syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-    set_tests_properties(multipath_picoperf PROPERTIES TIMEOUT 120)
-  endif()
-  if(TARGET noqperf)
-    add_test(NAME multipath_unsupported_noqperf COMMAND noqperf client syscall loopback download
-      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-    set_tests_properties(multipath_unsupported_noqperf PROPERTIES TIMEOUT 10
+    set_tests_properties(multipath_unsupported_tquicperf PROPERTIES TIMEOUT 10
       ENVIRONMENT "QUICPERF_PATHS=2"
       PASS_REGULAR_EXPRESSION "status=unsupported reason=requires_multipath_adapter")
   endif()
