@@ -117,7 +117,9 @@ to keep one process sample from becoming a lifecycle-churn stress test.
 
 `QUICPERF_PATHS=N` (N from 2 to 8, on both client and server) runs a scenario
 over multipath: the client binds one UDP socket per path, and the adapter opens
-the extra paths before the measured window. The baseline of a multipath row is
+the extra paths before the measured window, then runs the connection until no
+packet has crossed a client socket for 30 ms or two path round trips,
+whichever is longer, so that path setup ends before the window. The baseline of a multipath row is
 the same scenario with one path. The shared I/O layer counts the packets and
 bytes of each client socket, and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was

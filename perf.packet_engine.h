@@ -2967,6 +2967,11 @@ public:
         abort();
       }
     }
+    if (!this->settlePaths([&] { pumpOnce(1000); }))
+    {
+      fprintf(stderr, "%s: the paths are still busy 2 s after they opened\n", Abi::label);
+      abort();
+    }
   }
 
   bool supportsMultipath(void) const override

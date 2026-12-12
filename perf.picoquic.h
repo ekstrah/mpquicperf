@@ -2316,6 +2316,11 @@ public:
       }
       advance(1);
     }
+    if (!this->settlePaths([&] { advance(1); }))
+    {
+      fprintf(stderr, "picoquic: the paths are still busy 2 s after they opened\n");
+      abort();
+    }
   }
 
   // The client socket that is bound to the local address picoquic chose.

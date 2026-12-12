@@ -105,6 +105,42 @@ public:
   {
     return {};
   }
+  // Multipath: run the connection with pump() until no packet has crossed a
+  // client socket for 30 ms (longer than the usual 25 ms ACK delay) or two
+  // path round trips, whichever is longer, so that the setup of the extra
+  // paths ends before the measured window. Returns false if the sockets are
+  // still busy after 2 s.
+  template <typename Pump>
+  bool settlePaths(Pump pump)
+  {
+    auto packets = [&]() -> uint64_t {
+      uint64_t total = 0;
+      for (uint16_t path = 0; path < pathCount(); ++path)
+      {
+        const NetworkPathCounters counters = countersForPath(path);
+        total += counters.packetsSent + counters.packetsReceived;
+      }
+      return total;
+    };
+    const auto quiet = std::max<std::chrono::microseconds>(std::chrono::milliseconds(30),
+                                                           std::chrono::microseconds(2 * benchmarkPathRttUs));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    auto quietSince = std::chrono::steady_clock::now();
+    uint64_t seen = packets();
+    bool settled = false;
+    while (!settled && std::chrono::steady_clock::now() < deadline)
+    {
+      pump();
+      const uint64_t now = packets();
+      if (now != seen)
+      {
+        seen = now;
+        quietSince = std::chrono::steady_clock::now();
+      }
+      settled = std::chrono::steady_clock::now() - quietSince >= quiet;
+    }
+    return settled;
+  }
   // Duration mode ends the measured window before draining the connection,
   // so the adapter records the per-path counters at that point.
   std::vector<NetworkPathCounters> windowEndCounters;

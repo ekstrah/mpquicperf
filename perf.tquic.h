@@ -2550,6 +2550,11 @@ public:
       }
       advance(1);
     }
+    if (!this->settlePaths([&] { advance(1); }))
+    {
+      fprintf(stderr, "tquic: the paths are still busy 2 s after they opened\n");
+      abort();
+    }
   }
 
   bool supportsMultipath(void) const override
