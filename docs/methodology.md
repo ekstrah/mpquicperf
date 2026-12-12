@@ -121,9 +121,11 @@ the extra paths before the measured window. The baseline of a multipath row is
 the same scenario with one path. The shared I/O layer counts the packets and
 bytes of each client socket, and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
-negotiated and every path carried data. The line's `multipath_status` is
-`all_paths_used` when each path carried at least 1% of the bytes that the
-client's sockets sent and received, and `path_below_share` otherwise:
+negotiated and every path carried data during the measured window; the
+handshake and the validation of the extra paths do not count. The line's
+`multipath_status` is `all_paths_used` when each path carried at least 1% of
+the bytes that the client's sockets sent and received during that window, and
+`path_below_share` otherwise:
 `minimum_path_share` gives the smallest share. The result line repeats both
 fields, with the smallest share over all client threads, after `paths`, which
 every result line carries. A `path_below_share` row shows the library's

@@ -1246,9 +1246,26 @@ int main(int argc, char *argv[])
       }
       releaseClientHarness(threadIndex);
 
+      // The multipath gate counts the measured window only, not the
+      // handshake or the validation of the extra paths.
+      std::vector<NetworkPathCounters> windowCounters;
+      if (benchmarkPathCount > 1)
+      {
+        for (uint16_t path = 0; path < client->pathCount(); ++path)
+        {
+          windowCounters.push_back(client->countersForPath(path));
+        }
+      }
       auto start = std::chrono::steady_clock::now();
       client->startPerfTest(bytesForTest);
       auto end = std::chrono::steady_clock::now();
+      for (uint16_t path = 0; path < windowCounters.size(); ++path)
+      {
+        const NetworkPathCounters atEnd = client->countersForPath(path);
+        windowCounters[path] = {atEnd.packetsSent - windowCounters[path].packetsSent, atEnd.bytesSent - windowCounters[path].bytesSent,
+                                atEnd.packetsReceived - windowCounters[path].packetsReceived,
+                                atEnd.bytesReceived - windowCounters[path].bytesReceived};
+      }
       client->postPerfTest();
       double time = std::chrono::duration<double>(end - start).count();
       uint64_t unitsForTest = benchmarkScenarioUnitsPerThread(bytesForTest);
@@ -1259,26 +1276,30 @@ int main(int argc, char *argv[])
                                      : ((double)unitsForTest) / time;
       if (benchmarkPathCount > 1)
       {
-        // A multipath row needs multipath negotiated and data on every path,
-        // counted by the UDP sockets, not the library. A path under the
-        // minimum share flags the row instead of stopping it, so that the
-        // library's scheduling stays visible.
+        // A multipath row needs multipath negotiated and data on every path
+        // during the measured window, counted by the UDP sockets, not the
+        // library. A path under the minimum share flags the row instead of
+        // stopping it, so that the library's scheduling stays visible.
         if (!client->multipathWasNegotiated())
         {
           fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
           abort();
         }
-        uint64_t totalBytes = 0;
-        for (uint16_t path = 0; path < client->pathCount(); ++path)
+        if (windowCounters.size() != benchmarkPathCount)
         {
-          const NetworkPathCounters counters = client->countersForPath(path);
+          fprintf(stderr, "%s: %zu client paths, expected %u\n", benchmarkLibrary(), windowCounters.size(), benchmarkPathCount);
+          abort();
+        }
+        uint64_t totalBytes = 0;
+        for (const NetworkPathCounters& counters : windowCounters)
+        {
           totalBytes += counters.bytesSent + counters.bytesReceived;
         }
         std::string pathFields;
         double minimumShare = 1.0;
-        for (uint16_t path = 0; path < client->pathCount(); ++path)
+        for (uint16_t path = 0; path < windowCounters.size(); ++path)
         {
-          const NetworkPathCounters counters = client->countersForPath(path);
+          const NetworkPathCounters& counters = windowCounters[path];
           const uint64_t pathBytes = counters.bytesSent + counters.bytesReceived;
           if (pathBytes == 0)
           {
@@ -1295,7 +1316,7 @@ int main(int argc, char *argv[])
         minimumPathShares[threadIndex] = minimumShare;
         printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u negotiated=1 multipath_status=%s "
                "minimum_path_share=%.6f%s\n",
-               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, client->pathCount(), multipathStatus(minimumShare), minimumShare,
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, benchmarkPathCount, multipathStatus(minimumShare), minimumShare,
                pathFields.c_str());
       }
       delete client;
