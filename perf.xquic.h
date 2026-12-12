@@ -3437,9 +3437,9 @@ private:
             sizeof(struct sockaddr_in6),
             timeNowUs(),
             this);
-        xqc_engine_finish_recv(engine);
       });
 
+      // Once per receive batch: it runs the engine's main logic.
       xqc_engine_finish_recv(engine);
       drainIouringSends();
       continueBlockedSocketWrite();
