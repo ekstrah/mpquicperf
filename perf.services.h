@@ -105,6 +105,20 @@ public:
   {
     return {};
   }
+  // Duration mode ends the measured window before draining the connection,
+  // so the adapter records the per-path counters at that point.
+  std::vector<NetworkPathCounters> windowEndCounters;
+  void recordWindowEndCounters(void)
+  {
+    if (benchmarkPathCount > 1)
+    {
+      windowEndCounters.clear();
+      for (uint16_t path = 0; path < pathCount(); ++path)
+      {
+        windowEndCounters.push_back(countersForPath(path));
+      }
+    }
+  }
   virtual bool supportsSessionResumption(void) const
   {
     return false;

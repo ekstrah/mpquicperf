@@ -122,7 +122,8 @@ the same scenario with one path. The shared I/O layer counts the packets and
 bytes of each client socket, and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
 negotiated and every path carried data during the measured window; the
-handshake and the validation of the extra paths do not count. The line's
+handshake, the validation of the extra paths and, in duration mode, the
+drain after the window do not count. The line's
 `multipath_status` is `all_paths_used` when each path carried at least 1% of
 the bytes that the client's sockets sent and received during that window, and
 `path_below_share` otherwise:

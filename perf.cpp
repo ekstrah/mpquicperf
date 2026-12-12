@@ -1251,6 +1251,11 @@ int main(int argc, char *argv[])
       std::vector<NetworkPathCounters> windowCounters;
       if (benchmarkPathCount > 1)
       {
+        if (client->pathCount() != benchmarkPathCount)
+        {
+          fprintf(stderr, "%s: %u client paths, expected %u\n", benchmarkLibrary(), client->pathCount(), benchmarkPathCount);
+          abort();
+        }
         for (uint16_t path = 0; path < client->pathCount(); ++path)
         {
           windowCounters.push_back(client->countersForPath(path));
@@ -1261,7 +1266,8 @@ int main(int argc, char *argv[])
       auto end = std::chrono::steady_clock::now();
       for (uint16_t path = 0; path < windowCounters.size(); ++path)
       {
-        const NetworkPathCounters atEnd = client->countersForPath(path);
+        const NetworkPathCounters atEnd =
+            client->windowEndCounters.empty() ? client->countersForPath(path) : client->windowEndCounters[path];
         windowCounters[path] = {atEnd.packetsSent - windowCounters[path].packetsSent, atEnd.bytesSent - windowCounters[path].bytesSent,
                                 atEnd.packetsReceived - windowCounters[path].packetsReceived,
                                 atEnd.bytesReceived - windowCounters[path].bytesReceived};
@@ -1283,11 +1289,6 @@ int main(int argc, char *argv[])
         if (!client->multipathWasNegotiated())
         {
           fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
-          abort();
-        }
-        if (windowCounters.size() != benchmarkPathCount)
-        {
-          fprintf(stderr, "%s: %zu client paths, expected %u\n", benchmarkLibrary(), windowCounters.size(), benchmarkPathCount);
           abort();
         }
         uint64_t totalBytes = 0;

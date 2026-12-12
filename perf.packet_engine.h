@@ -414,6 +414,7 @@ private:
 
   void recordDurationResult(uint64_t completedUnits, uint64_t startUs, uint64_t endUs)
   {
+    this->recordWindowEndCounters();
     durationCompletedUnits = completedUnits;
     durationMeasuredSeconds = std::max(0.000001, static_cast<double>(endUs - startUs) / 1'000'000.0);
   }

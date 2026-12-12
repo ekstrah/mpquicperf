@@ -218,6 +218,17 @@ if(BUILD_TESTING)
       set_tests_properties(multipath_${QUICPERF_MULTIPATH_TARGET} PROPERTIES TIMEOUT 120)
     endif()
   endforeach()
+  # The multipath gate counts the duration window, not the drain after it. noq
+  # is left out: its client leaves up to the 64 MiB receive window unread inside
+  # the window. xquicperf does not yet report multipath in duration mode.
+  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf tquicperf)
+    if(TARGET ${QUICPERF_MULTIPATH_TARGET})
+      add_test(NAME multipath_window_${QUICPERF_MULTIPATH_TARGET}
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_window_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(multipath_window_${QUICPERF_MULTIPATH_TARGET} PROPERTIES TIMEOUT 60)
+    endif()
+  endforeach()
   if(TARGET tcpperf)
     add_test(NAME multipath_unsupported_tcpperf COMMAND tcpperf client syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
