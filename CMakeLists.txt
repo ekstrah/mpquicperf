@@ -208,20 +208,25 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "${QUICPERF_BAD_ENV_MESSAGE}")
     endforeach()
   endif()
-  # Multipath: picoquic, noq and XQUIC carry a download on two paths; an adapter without
-  # multipath reports the row as unsupported and never runs it single-path.
-  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf xquicperf)
+  # Multipath: each QUIC adapter carries a transfer on two paths; tcpperf, which
+  # has no multipath, reports the row as unsupported and never runs it single-path.
+  # TQUIC is tested with an upload: in a download its server scheduler keeps
+  # nearly all data on one path, which the 1% rule rejects.
+  foreach(QUICPERF_MULTIPATH_CASE IN ITEMS picoperf:download noqperf:download xquicperf:download tquicperf:upload)
+    string(REPLACE ":" ";" QUICPERF_MULTIPATH_CASE "${QUICPERF_MULTIPATH_CASE}")
+    list(GET QUICPERF_MULTIPATH_CASE 0 QUICPERF_MULTIPATH_TARGET)
+    list(GET QUICPERF_MULTIPATH_CASE 1 QUICPERF_MULTIPATH_SCENARIO)
     if(TARGET ${QUICPERF_MULTIPATH_TARGET})
       add_test(NAME multipath_${QUICPERF_MULTIPATH_TARGET}
-        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}> ${QUICPERF_MULTIPATH_SCENARIO}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
       set_tests_properties(multipath_${QUICPERF_MULTIPATH_TARGET} PROPERTIES TIMEOUT 120)
     endif()
   endforeach()
-  if(TARGET tquicperf)
-    add_test(NAME multipath_unsupported_tquicperf COMMAND tquicperf client syscall loopback download
+  if(TARGET tcpperf)
+    add_test(NAME multipath_unsupported_tcpperf COMMAND tcpperf client syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-    set_tests_properties(multipath_unsupported_tquicperf PROPERTIES TIMEOUT 10
+    set_tests_properties(multipath_unsupported_tcpperf PROPERTIES TIMEOUT 10
       ENVIRONMENT "QUICPERF_PATHS=2"
       PASS_REGULAR_EXPRESSION "status=unsupported reason=requires_multipath_adapter")
   endif()

@@ -27,6 +27,7 @@ private:
   SSL_CTX *sslCtx = nullptr;
   quic_endpoint_t *endpoint = nullptr;
   quic_conn_t *conn = nullptr;
+  bool multipathNegotiated = false;
   uint64_t connIndex = std::numeric_limits<uint64_t>::max();
   uint64_t streamId = std::numeric_limits<uint64_t>::max();
   int64_t bytesInFlight = -1;
@@ -1031,6 +1032,10 @@ private:
 
       packet->setLength(length);
       packet->copyInAddress(static_cast<const struct sockaddr *>(pkts[sent].dst_addr));
+      if (self->networkHub->pathCount() > 1 && pkts[sent].src_addr != nullptr)
+      {
+        packet->path = self->pathForLocalAddress(*static_cast<const struct sockaddr_in6 *>(pkts[sent].src_addr));
+      }
       ++batch->count;
 
       if (batch->isFull())
@@ -2093,6 +2098,12 @@ private:
     quic_config_set_max_datagram_frame_size(config, benchmarkUdpPayloadSize);
     quic_config_set_max_datagram_send_queue_size(config, benchmarkDatagramQueueSlots);
     quic_config_set_max_datagram_recv_queue_size(config, benchmarkDatagramQueueSlots);
+    if (benchmarkPathCount > 1)
+    {
+      // Each path needs its own connection ID from the peer; the default limit of 2 allows one spare.
+      quic_config_enable_multipath(config, true);
+      quic_config_set_active_connection_id_limit(config, 2 * benchmarkPathCount);
+    }
 
     const char *protos[] = {"perf"};
     sslCtx = SSL_CTX_new(TLS_method());
@@ -2201,8 +2212,8 @@ private:
         quic_packet_info_t info = {
             .src = msg->address(),
             .src_len = sizeof(struct sockaddr_in6),
-            .dst = networkHub->socket().address(),
-            .dst_len = networkHub->socket().addressLen,
+            .dst = networkHub->socket(msg->path).address(),
+            .dst_len = networkHub->socket(msg->path).addressLen,
         };
         quic_endpoint_recv(endpoint, msg->buffer(), msg->msg_len, &info);
       });
@@ -2403,7 +2414,20 @@ public:
 
   void instanceSetup(uint16_t localPort, int argc, char *argv[])
   {
-    networkHub = new NetworkHub<mode>(localPort);
+    if ((mode & Mode::client) && benchmarkPathCount > 1)
+    {
+      if (localPort != 0)
+      {
+        // ponytail: ephemeral ports only; give each path a port stride when fixed client ports are needed with multipath
+        fprintf(stderr, "tquic: QUICPERF_PATHS > 1 needs ephemeral client ports\n");
+        exit(2);
+      }
+      networkHub = new NetworkHub<mode>(std::vector<NetworkPathEndpoint>(benchmarkPathCount, NetworkPathEndpoint{localAddress, 0}));
+    }
+    else
+    {
+      networkHub = new NetworkHub<mode>(localPort);
+    }
     configureTransport();
 
     static quic_transport_methods_t transportMethods = {
@@ -2463,7 +2487,88 @@ public:
       {
         advance(1);
       }
+      openExtraPaths(address);
     }
+  }
+
+  // The client socket that is bound to the local address TQUIC chose.
+  uint16_t pathForLocalAddress(const struct sockaddr_in6& local)
+  {
+    for (uint16_t path = 1; path < networkHub->pathCount(); ++path)
+    {
+      if (networkHub->socket(path).template address<struct sockaddr_in6>()->sin6_port == local.sin6_port)
+      {
+        return path;
+      }
+    }
+    return 0;
+  }
+
+  // Multipath: add one path per extra client socket and wait until the client
+  // has received a packet on each of them. A path waits for a connection ID
+  // from the peer before TQUIC probes it.
+  void openExtraPaths(struct sockaddr *address)
+  {
+    if (networkHub->pathCount() < 2 || closed)
+    {
+      return;
+    }
+    multipathNegotiated = quic_conn_is_multipath(conn);
+    if (!multipathNegotiated)
+    {
+      fprintf(stderr, "tquic: multipath was not negotiated\n");
+      abort();
+    }
+    for (uint16_t path = 1; path < networkHub->pathCount(); ++path)
+    {
+      const int result = quic_conn_add_path(conn, networkHub->socket(path).address(), networkHub->socket(path).addressLen,
+                                            address, sizeof(struct sockaddr_in6), nullptr);
+      if (result != 0)
+      {
+        fprintf(stderr, "tquic: adding path %u failed with error %d\n", path, result);
+        abort();
+      }
+    }
+    auto pathsInUse = [&]() -> uint16_t {
+      uint16_t inUse = 0;
+      for (uint16_t path = 0; path < networkHub->pathCount(); ++path)
+      {
+        const quic_path_stats_t *stats = quic_conn_path_stats(conn, networkHub->socket(path).address(), networkHub->socket(path).addressLen,
+                                                              address, sizeof(struct sockaddr_in6));
+        inUse += stats != nullptr && stats->recv_count > 0 ? 1 : 0;
+      }
+      return inUse;
+    };
+    const uint64_t deadlineUs = timeNowUs() + 5'000'000;
+    while (pathsInUse() < networkHub->pathCount())
+    {
+      if (timeNowUs() > deadlineUs || closed)
+      {
+        fprintf(stderr, "tquic: %u of %u paths in use after 5 s\n", pathsInUse(), networkHub->pathCount());
+        abort();
+      }
+      advance(1);
+    }
+  }
+
+  bool supportsMultipath(void) const override
+  {
+    return true;
+  }
+
+  bool multipathWasNegotiated(void) const override
+  {
+    return multipathNegotiated;
+  }
+
+  uint16_t pathCount(void) const override
+  {
+    return networkHub->pathCount();
+  }
+
+  NetworkPathCounters countersForPath(uint16_t path) const override
+  {
+    return networkHub->countersForPath(path);
   }
 
   void connectToServerForZeroRtt(struct sockaddr *address) override
