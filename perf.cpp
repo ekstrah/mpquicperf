@@ -114,7 +114,16 @@ static const char *benchmarkAdapterFeatures(void)
 
 static const char *multipathStatus(double minimumShare)
 {
-  return minimumShare < benchmarkPathMinimumByteShare ? "path_below_share" : "all_paths_used";
+  const char *status = "all_paths_used";
+  if (minimumShare <= 0.0)
+  {
+    status = "path_unused";
+  }
+  else if (minimumShare < benchmarkPathMinimumByteShare)
+  {
+    status = "path_below_share";
+  }
+  return status;
 }
 
 // The path fields of a client result line; minimumShare is the smallest path
@@ -1282,10 +1291,11 @@ int main(int argc, char *argv[])
                                      : ((double)unitsForTest) / time;
       if (benchmarkPathCount > 1)
       {
-        // A multipath row needs multipath negotiated and data on every path
-        // during the measured window, counted by the UDP sockets, not the
-        // library. A path under the minimum share flags the row instead of
-        // stopping it, so that the library's scheduling stays visible.
+        // A multipath row needs multipath negotiated and data during the
+        // measured window, counted by the UDP sockets, not the library. A
+        // path that carried no data or less than the minimum share flags the
+        // row instead of stopping it, so that the library's scheduling stays
+        // visible; every path was validated before the window.
         if (!client->multipathWasNegotiated())
         {
           fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
@@ -1296,17 +1306,17 @@ int main(int argc, char *argv[])
         {
           totalBytes += counters.bytesSent + counters.bytesReceived;
         }
+        if (totalBytes == 0)
+        {
+          fprintf(stderr, "%s: no path carried data in the measured window\n", benchmarkLibrary());
+          abort();
+        }
         std::string pathFields;
         double minimumShare = 1.0;
         for (uint16_t path = 0; path < windowCounters.size(); ++path)
         {
           const NetworkPathCounters& counters = windowCounters[path];
           const uint64_t pathBytes = counters.bytesSent + counters.bytesReceived;
-          if (pathBytes == 0)
-          {
-            fprintf(stderr, "%s: path %u carried no data\n", benchmarkLibrary(), path);
-            abort();
-          }
           minimumShare = std::min(minimumShare, static_cast<double>(pathBytes) / static_cast<double>(totalBytes));
           char fields[256];
           snprintf(fields, sizeof(fields),

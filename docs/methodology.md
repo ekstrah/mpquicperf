@@ -118,21 +118,21 @@ to keep one process sample from becoming a lifecycle-churn stress test.
 `QUICPERF_PATHS=N` (N from 2 to 8, on both client and server) runs a scenario
 over multipath: the client binds one UDP socket per path, and the adapter opens
 the extra paths before the measured window, then runs the connection until no
-packet has crossed a client socket for 30 ms or two path round trips,
-whichever is longer, so that path setup ends before the window. The baseline of a multipath row is
-the same scenario with one path. The shared I/O layer counts the packets and
-bytes of each client socket, and the client prints them on a
+packet has crossed a client socket for 30 ms or two path round trips, whichever
+is longer, so that path setup ends before the window. The baseline of a
+multipath row is the same scenario with one path. The shared I/O layer counts
+the packets and bytes of each client socket during the measured window (the
+handshake, the validation of the extra paths and, in duration mode, the drain
+after the window do not count), and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
-negotiated and every path carried data during the measured window; the
-handshake, the validation of the extra paths and, in duration mode, the
-drain after the window do not count. The line's
-`multipath_status` is `all_paths_used` when each path carried at least 1% of
-the bytes that the client's sockets sent and received during that window, and
-`path_below_share` otherwise:
+negotiated and some path carried data. The line's `multipath_status` is
+`all_paths_used` when each path carried at least 1% of the bytes that the
+client's sockets sent and received during the window, `path_below_share` when a
+path carried less, and `path_unused` when a path carried nothing:
 `minimum_path_share` gives the smallest share. The result line repeats both
 fields, with the smallest share over all client threads, after `paths`, which
-every result line carries. A `path_below_share` row shows the library's
-scheduling and is never presented as path aggregation.
+every result line carries. A `path_below_share` or `path_unused` row shows the
+library's scheduling and is never presented as path aggregation.
 Adapters without multipath report the row as unsupported. All four
 QUIC adapters support it, for the scenarios that run one connection
 per client thread; `connect`, `resumed_connect`, `zero_rtt_reqresp` and
