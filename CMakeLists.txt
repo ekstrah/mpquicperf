@@ -208,17 +208,12 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "${QUICPERF_BAD_ENV_MESSAGE}")
     endforeach()
   endif()
-  # Multipath: each QUIC adapter carries a transfer on two paths; tcpperf, which
+  # Multipath: each QUIC adapter carries a download on two paths; tcpperf, which
   # has no multipath, reports the row as unsupported and never runs it single-path.
-  # TQUIC is tested with an upload: in a download its server scheduler keeps
-  # nearly all data on one path, which the 1% rule rejects.
-  foreach(QUICPERF_MULTIPATH_CASE IN ITEMS picoperf:download noqperf:download xquicperf:download tquicperf:upload)
-    string(REPLACE ":" ";" QUICPERF_MULTIPATH_CASE "${QUICPERF_MULTIPATH_CASE}")
-    list(GET QUICPERF_MULTIPATH_CASE 0 QUICPERF_MULTIPATH_TARGET)
-    list(GET QUICPERF_MULTIPATH_CASE 1 QUICPERF_MULTIPATH_SCENARIO)
+  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf xquicperf tquicperf)
     if(TARGET ${QUICPERF_MULTIPATH_TARGET})
       add_test(NAME multipath_${QUICPERF_MULTIPATH_TARGET}
-        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}> ${QUICPERF_MULTIPATH_SCENARIO}
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
       set_tests_properties(multipath_${QUICPERF_MULTIPATH_TARGET} PROPERTIES TIMEOUT 120)
     endif()

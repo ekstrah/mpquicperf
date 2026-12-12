@@ -118,11 +118,15 @@ to keep one process sample from becoming a lifecycle-churn stress test.
 `QUICPERF_PATHS=N` (N from 2 to 8, on both client and server) runs a scenario
 over multipath: the client binds one UDP socket per path, and the adapter opens
 the extra paths before the measured window. The baseline of a multipath row is
-the same scenario with one path. A multipath row is valid only if multipath was
-negotiated and each path carried at least 1% of the bytes that the client's
-sockets sent and received; the shared I/O layer counts them, and the client
-prints them on a `quicperf_multipath` line. Otherwise the client stops without
-a result. Adapters without multipath report the row as unsupported. All four
+the same scenario with one path. The shared I/O layer counts the packets and
+bytes of each client socket, and the client prints them on a
+`quicperf_multipath` line. A run stops without a result unless multipath was
+negotiated and every path carried data. The line's `multipath_status` is
+`all_paths_used` when each path carried at least 1% of the bytes that the
+client's sockets sent and received, and `path_below_share` otherwise:
+`minimum_path_share` gives the smallest share. A `path_below_share` row shows
+the library's scheduling and is never presented as path aggregation.
+Adapters without multipath report the row as unsupported. All four
 QUIC adapters support it, for the scenarios that run one connection
 per client thread; `connect`, `resumed_connect`, `zero_rtt_reqresp` and
 `idle_footprint` are not wired. noq tells paths apart by remote address and

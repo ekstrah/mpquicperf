@@ -1236,8 +1236,10 @@ int main(int argc, char *argv[])
                                      : ((double)unitsForTest) / time;
       if (benchmarkPathCount > 1)
       {
-        // A multipath row is valid only if multipath was negotiated and every
-        // path carried data. The UDP sockets count it, not the library.
+        // A multipath row needs multipath negotiated and data on every path,
+        // counted by the UDP sockets, not the library. A path under the
+        // minimum share flags the row instead of stopping it, so that the
+        // library's scheduling stays visible.
         if (!client->multipathWasNegotiated())
         {
           fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
@@ -1250,24 +1252,28 @@ int main(int argc, char *argv[])
           totalBytes += counters.bytesSent + counters.bytesReceived;
         }
         std::string pathFields;
+        double minimumShare = 1.0;
         for (uint16_t path = 0; path < client->pathCount(); ++path)
         {
           const NetworkPathCounters counters = client->countersForPath(path);
           const uint64_t pathBytes = counters.bytesSent + counters.bytesReceived;
-          if (static_cast<double>(pathBytes) < benchmarkPathMinimumByteShare * static_cast<double>(totalBytes))
+          if (pathBytes == 0)
           {
-            fprintf(stderr, "%s: path %u carried %" PRIu64 " of %" PRIu64 " bytes, less than the %.0f%% that counts as used\n",
-                    benchmarkLibrary(), path, pathBytes, totalBytes, benchmarkPathMinimumByteShare * 100.0);
+            fprintf(stderr, "%s: path %u carried no data\n", benchmarkLibrary(), path);
             abort();
           }
+          minimumShare = std::min(minimumShare, static_cast<double>(pathBytes) / static_cast<double>(totalBytes));
           char fields[256];
           snprintf(fields, sizeof(fields),
                    " path%u_packets_sent=%" PRIu64 " path%u_bytes_sent=%" PRIu64 " path%u_packets_received=%" PRIu64 " path%u_bytes_received=%" PRIu64,
                    path, counters.packetsSent, path, counters.bytesSent, path, counters.packetsReceived, path, counters.bytesReceived);
           pathFields += fields;
         }
-        printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u negotiated=1%s\n",
-               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, client->pathCount(), pathFields.c_str());
+        const char *status = minimumShare < benchmarkPathMinimumByteShare ? "path_below_share" : "all_paths_used";
+        printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u negotiated=1 multipath_status=%s "
+               "minimum_path_share=%.6f%s\n",
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, client->pathCount(), status, minimumShare,
+               pathFields.c_str());
       }
       delete client;
 

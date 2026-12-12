@@ -341,8 +341,9 @@ static inline uint64_t benchmarkTargetConnections = 0;
 // Network paths per connection. More than 1 asks for multipath: the client
 // binds one UDP socket per path and the adapter opens the extra paths.
 static inline uint32_t benchmarkPathCount = 1;
-// A path counts as used when it carried at least this share of the bytes that
-// the client sent and received on all its paths; path validation alone is less.
+// A multipath row counts as using all its paths when each path carried at
+// least this share of the bytes that the client sent and received on all its
+// paths; path validation alone is less. Below it the row is reported, flagged.
 static inline constexpr double benchmarkPathMinimumByteShare = 0.01;
 static inline uint32_t benchmarkScenarioStreamsInFlight = 8;
 static inline uint32_t benchmarkScenarioRequestBytes = 64;
