@@ -112,6 +112,28 @@ static const char *benchmarkAdapterFeatures(void)
 #endif
 }
 
+static const char *multipathStatus(double minimumShare)
+{
+  return minimumShare < benchmarkPathMinimumByteShare ? "path_below_share" : "all_paths_used";
+}
+
+// The path fields of a client result line; minimumShare is the smallest path
+// share over all client threads.
+static std::string clientResultPathFields(double minimumShare)
+{
+  char fields[128];
+  if (benchmarkPathCount <= 1)
+  {
+    snprintf(fields, sizeof(fields), "paths=%u ", benchmarkPathCount);
+  }
+  else
+  {
+    snprintf(fields, sizeof(fields), "paths=%u multipath_status=%s minimum_path_share=%.6f ", benchmarkPathCount,
+             multipathStatus(minimumShare), minimumShare);
+  }
+  return fields;
+}
+
 static uint64_t envU64(const char *name, uint64_t fallback)
 {
   const char *value = getenv(name);
@@ -833,7 +855,7 @@ int main(int argc, char *argv[])
                "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
                "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
                "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-               "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+               "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " paths=%u "
                "udp_packets_sent=%" PRIu64 " udp_packets_received=%" PRIu64 " "
                "udp_send_syscalls=%" PRIu64 " udp_recv_polls=%" PRIu64 " status=complete\n",
                benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText,
@@ -842,7 +864,7 @@ int main(int argc, char *argv[])
                benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
                benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
                benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-               benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets,
+               benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, benchmarkPathCount,
                udpPacketsSent, udpPacketsReceived, udpSendSyscalls, udpRecvPolls);
         return;
       }
@@ -853,7 +875,7 @@ int main(int argc, char *argv[])
              "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
              "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
              "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " paths=%u "
              "status=complete\n",
              benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText,
              benchmarkBuildProfile, benchmarkWindowProfile, benchmarkCongestionProfile, benchmarkNetworkProfile, benchmarkPathProfile,
@@ -861,7 +883,7 @@ int main(int argc, char *argv[])
              benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
              benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
              benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets);
+             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, benchmarkPathCount);
     };
 
     if (network == "iouring")
@@ -895,6 +917,7 @@ int main(int argc, char *argv[])
 
     std::vector<std::jthread> threads;
     std::vector<double> seconds(nThreads, 0.0);
+    std::vector<double> minimumPathShares(nThreads, 0.0);
     std::vector<uint64_t> completedUnits(nThreads, 0);
     std::vector<std::string> resumptionProofLabels(nThreads);
     std::atomic<uint16_t> guardWaiters = 0;
@@ -1269,10 +1292,10 @@ int main(int argc, char *argv[])
                    path, counters.packetsSent, path, counters.bytesSent, path, counters.packetsReceived, path, counters.bytesReceived);
           pathFields += fields;
         }
-        const char *status = minimumShare < benchmarkPathMinimumByteShare ? "path_below_share" : "all_paths_used";
+        minimumPathShares[threadIndex] = minimumShare;
         printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u negotiated=1 multipath_status=%s "
                "minimum_path_share=%.6f%s\n",
-               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, client->pathCount(), status, minimumShare,
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, client->pathCount(), multipathStatus(minimumShare), minimumShare,
                pathFields.c_str());
       }
       delete client;
@@ -1341,10 +1364,13 @@ int main(int argc, char *argv[])
     deferredClientDeletes.clear();
 
     double maxSeconds = 0;
+    double minimumPathShare = 1.0;
     for (uint16_t threadIndex = 0; threadIndex < nThreads; ++threadIndex)
     {
       maxSeconds = std::max(maxSeconds, seconds[threadIndex]);
+      minimumPathShare = std::min(minimumPathShare, minimumPathShares[threadIndex]);
     }
+    const std::string clientPathFields = clientResultPathFields(minimumPathShare);
     verifyThreadCount(argv[1], "complete", 1);
 
     if (benchmarkIsConnect())
@@ -1358,7 +1384,7 @@ int main(int argc, char *argv[])
              "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
              "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
              "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " %s"
              "connections=%u wall_seconds=%.9f connections_per_second=%.6f\n",
              benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText, nThreads,
              benchmarkBuildProfile, benchmarkWindowProfile, benchmarkCongestionProfile, benchmarkNetworkProfile, benchmarkPathProfile,
@@ -1366,7 +1392,7 @@ int main(int argc, char *argv[])
              benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
              benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
              benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets,
+             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, clientPathFields.c_str(),
              static_cast<uint32_t>(totalConnections), maxSeconds, connectionsPerSecond);
       return 0;
     }
@@ -1380,7 +1406,7 @@ int main(int argc, char *argv[])
              "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
              "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
              "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " %s"
              "units_per_thread=1 total_units=%" PRIu64 " wall_seconds=%.9f idle_hold_seconds=%.9f idle_connections=%" PRIu64 "\n",
              benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText, nThreads,
              benchmarkBuildProfile, benchmarkWindowProfile, benchmarkCongestionProfile, benchmarkNetworkProfile, benchmarkPathProfile,
@@ -1388,7 +1414,7 @@ int main(int argc, char *argv[])
              benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
              benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
              benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets,
+             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, clientPathFields.c_str(),
              idleConnections, maxSeconds, maxSeconds, idleConnections);
       return 0;
     }
@@ -1426,7 +1452,7 @@ int main(int argc, char *argv[])
              "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
              "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
              "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " %s"
              "resumption_attempted=%" PRIu64 " resumption_confirmed=%" PRIu64 " "
              "zero_rtt_attempted=%" PRIu64 " zero_rtt_accepted=%" PRIu64 " zero_rtt_rejected=%" PRIu64 " "
              "resumption_proof=%s units_per_thread=%" PRIu64 " total_units=%" PRIu64 " wall_seconds=%.9f %s=%.6f\n",
@@ -1436,7 +1462,7 @@ int main(int argc, char *argv[])
              benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
              benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
              benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets,
+             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, clientPathFields.c_str(),
              resumptionAttempted, resumptionConfirmed, zeroRttAttempted, zeroRttAccepted, zeroRttRejected,
              proofLabel, unitsPerThread, totalUnits, maxSeconds, benchmarkScenarioMetricName(benchmarkScenario), metricValue);
       return 0;
@@ -1460,7 +1486,7 @@ int main(int argc, char *argv[])
              "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
              "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
              "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+             "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " %s"
              "units_per_thread=%" PRIu64 " total_units=%" PRIu64 " wall_seconds=%.9f "
              "datagram_sent=%" PRIu64 " datagram_received=%" PRIu64 " datagram_lost=%" PRIu64 " "
              "datagram_delivery_ratio=%.9f udp_packets_sent=%" PRIu64 " udp_packets_received=%" PRIu64 " "
@@ -1471,7 +1497,7 @@ int main(int argc, char *argv[])
              benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
              benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
              benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets,
+             benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, clientPathFields.c_str(),
              unitsPerThread, totalUnits, maxSeconds, datagramSent, datagramReceived, datagramLost,
              datagramDeliveryRatio, udpPacketsSent, udpPacketsReceived, udpSendSyscalls, udpRecvPolls,
              datagramsPerUdpPacket, benchmarkScenarioMetricName(benchmarkScenario), datagramMetricValue);
@@ -1484,7 +1510,7 @@ int main(int argc, char *argv[])
            "adapter_features=%s initial_cwnd_packets=%u ack_frequency_packets=%u "
            "socket_sndbuf_requested=%" PRIu64 " socket_sndbuf_effective=%d "
            "socket_rcvbuf_requested=%" PRIu64 " socket_rcvbuf_effective=%d "
-           "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " "
+           "scenario_profile=%s loss_drop_every_packets=%" PRIu64 " loss_warmup_packets=%" PRIu64 " %s"
            "units_per_thread=%" PRIu64 " total_units=%" PRIu64 " wall_seconds=%.9f %s=%.6f\n",
            benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText, nThreads,
            benchmarkBuildProfile, benchmarkWindowProfile, benchmarkCongestionProfile, benchmarkNetworkProfile, benchmarkPathProfile,
@@ -1492,7 +1518,7 @@ int main(int argc, char *argv[])
            benchmarkAdapterFeatures(), benchmarkAdapterInitialCwndPackets(), benchmarkAdapterAckFrequencyPackets(),
            benchmarkConnectionWindow, benchmarkSocketSndbufEffective.load(std::memory_order_relaxed),
            benchmarkConnectionWindow, benchmarkSocketRcvbufEffective.load(std::memory_order_relaxed),
-           benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets,
+           benchmarkScenarioProfile, benchmarkLossDropEveryPackets, benchmarkLossWarmupPackets, clientPathFields.c_str(),
            unitsPerThread, totalUnits, maxSeconds, benchmarkScenarioMetricName(benchmarkScenario), metricValue);
   }
 }

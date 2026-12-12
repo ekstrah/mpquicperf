@@ -124,8 +124,10 @@ bytes of each client socket, and the client prints them on a
 negotiated and every path carried data. The line's `multipath_status` is
 `all_paths_used` when each path carried at least 1% of the bytes that the
 client's sockets sent and received, and `path_below_share` otherwise:
-`minimum_path_share` gives the smallest share. A `path_below_share` row shows
-the library's scheduling and is never presented as path aggregation.
+`minimum_path_share` gives the smallest share. The result line repeats both
+fields, with the smallest share over all client threads, after `paths`, which
+every result line carries. A `path_below_share` row shows the library's
+scheduling and is never presented as path aggregation.
 Adapters without multipath report the row as unsupported. All four
 QUIC adapters support it, for the scenarios that run one connection
 per client thread; `connect`, `resumed_connect`, `zero_rtt_reqresp` and
