@@ -323,6 +323,9 @@ done
 } >"$out_dir/environment.txt"
 
 port_slot_offset="${QUICPERF_PORT_SLOT_OFFSET:-}"
+# noqperf's server binds one port per path, and multipath clients need
+# ephemeral ports.
+paths="${QUICPERF_PATHS:-1}"
 port_policy="random_per_sample"
 client_port_policy="ephemeral"
 if [[ -n "${QUICPERF_SERVER_PORT:-}" ]]; then
@@ -332,7 +335,7 @@ elif [[ -n "$port_slot_offset" ]]; then
 fi
 if [[ -n "${QUICPERF_CLIENT_BASE_PORT:-}" ]]; then
   client_port_policy="fixed:${QUICPERF_CLIENT_BASE_PORT}"
-elif [[ -n "$port_slot_offset" ]]; then
+elif [[ -n "$port_slot_offset" ]] && ((paths <= 1)); then
   client_port_policy="slot_offset:$port_slot_offset"
 fi
 echo "quicperf_run out_dir=$out_dir bytes=$default_bytes multistream_download_bytes=$multistream_download_bytes multistream_upload_bytes=$multistream_upload_bytes bidi_bytes=$bidi_bytes flow_control_bytes=$flow_control_bytes loss_recovery_bytes=$loss_recovery_bytes repeat=$repeat warmup=$warmup scenarios=\"$scenarios\" networks=\"$networks\" path_profiles=\"$path_profiles\" build_profile=$build_profile window_profile=$window_profile congestion_profile=$congestion_profile tls_verify_mode=$tls_verify_mode tls_cert_profile=$tls_cert_profile randomize_order=$randomize_order random_seed=$random_seed port_policy=$port_policy client_port_policy=$client_port_policy outlier_gate_mode=$outlier_gate_mode outlier_spread_ratio=$outlier_spread_ratio server_cpu=$server_cpu server_core=$server_core server_cpu_policy=pinned_low_noise_physical_core client_cpu_policy=unpinned server_start_delay=$server_start_delay server_ready_timeout=$server_ready_timeout server_stop_timeout=$server_stop_timeout"
@@ -554,11 +557,11 @@ for bin in "${binaries[@]}"; do
           port_slot=$(((port_slot_offset + run_ordinal - 1) % 512))
           server_port=$((10000 + port_slot * 64))
         else
-          choose_auto_port_block server_port 10000 39999 1
+          choose_auto_port_block server_port 10000 39999 "$paths"
         fi
         if [[ -n "${QUICPERF_CLIENT_BASE_PORT:-}" ]]; then
           client_base_port="$QUICPERF_CLIENT_BASE_PORT"
-        elif [[ -n "$port_slot_offset" ]]; then
+        elif [[ -n "$port_slot_offset" ]] && ((paths <= 1)); then
           port_slot=$(((port_slot_offset + run_ordinal - 1) % 512))
           client_base_port=$((45000 + port_slot * 32))
         else
