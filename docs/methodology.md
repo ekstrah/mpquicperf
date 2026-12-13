@@ -83,8 +83,10 @@ Public comparisons are interpreted only within the same scenario, network
 backend, path profile, and metric group.
 
 `tools/run-benchmarks.sh` writes one `summary.tsv` row per
-binary/library/scenario/network/path-profile/client-thread/metric group and
-writes `raw-samples.tsv` for every invocation. Publication runners append the
+binary/library/scenario/network/path-profile/client-thread/path-setting/metric
+group and writes `raw-samples.tsv` for every invocation. A multipath row also
+counts the multipath status of its samples and keeps their smallest path
+share, because repeats can fall on either side of the minimum share. Publication runners append the
 same structured rows to `adaptive-samples.tsv`: measured rows carry metric
 values, while unsupported, failed, and thread-check rows carry status/reason/log
 metadata with a blank value.

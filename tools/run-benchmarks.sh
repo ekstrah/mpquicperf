@@ -793,6 +793,8 @@ outlier_spread_ratio = float(sys.argv[2])
 outlier_gate_mode = sys.argv[3]
 result = RESULT_RE
 groups = defaultdict(list)
+# Multipath status and minimum path share of each measured sample, by group.
+path_outcomes = defaultdict(list)
 outlier_failures = []
 meta_by_client_log = {}
 
@@ -836,8 +838,8 @@ for path in sorted(out_dir.glob("*.client.log")):
             metric,
             value,
         ) = match.groups()
-        groups[
-            (
+        fields = dict(re.findall(r"([A-Za-z0-9_]+)=([^ ]+)", line))
+        key = (
                 binary,
 	                library,
 	                scenario,
@@ -859,13 +861,17 @@ for path in sorted(out_dir.glob("*.client.log")):
                 socket_sndbuf_effective,
                 socket_rcvbuf_requested,
                 socket_rcvbuf_effective,
+                fields.get("paths", "1"),
+                fields.get("path_settle_us", ""),
                 metric,
             )
-        ].append(float(value))
+        groups[key].append(float(value))
+        if "multipath_status" in fields:
+            path_outcomes[key].append((fields["multipath_status"], float(fields["minimum_path_share"])))
 
 summary_path = out_dir / "summary.tsv"
 with summary_path.open("w", encoding="utf-8") as summary:
-    summary.write("binary\tlibrary\tscenario\tnetwork\tpath_profile\tclient_threads\tbuild_profile\twindow_profile\tcongestion_profile\tnetwork_profile\tapp_chunk\tserver_connections\ttls_verify_mode\ttls_cert_profile\tadapter_features\tinitial_cwnd_packets\tack_frequency_packets\tsocket_sndbuf_requested\tsocket_sndbuf_effective\tsocket_rcvbuf_requested\tsocket_rcvbuf_effective\tmetric\tsamples\tmin\tp50\tp90\tp99\tmax\n")
+    summary.write("binary\tlibrary\tscenario\tnetwork\tpath_profile\tclient_threads\tbuild_profile\twindow_profile\tcongestion_profile\tnetwork_profile\tapp_chunk\tserver_connections\ttls_verify_mode\ttls_cert_profile\tadapter_features\tinitial_cwnd_packets\tack_frequency_packets\tsocket_sndbuf_requested\tsocket_sndbuf_effective\tsocket_rcvbuf_requested\tsocket_rcvbuf_effective\tmetric\tsamples\tmin\tp50\tp90\tp99\tmax\tpaths\tpath_settle_us\tmultipath_statuses\tminimum_path_share\n")
 
     for key in sorted(groups):
         values = sorted(groups[key])
@@ -894,8 +900,18 @@ with summary_path.open("w", encoding="utf-8") as summary:
             socket_sndbuf_effective,
             socket_rcvbuf_requested,
             socket_rcvbuf_effective,
+            paths,
+            path_settle_us,
             metric,
         ) = key
+        # Each repeat can land on either side of the minimum share, so the
+        # row counts the statuses instead of picking one.
+        outcomes = path_outcomes.get(key, [])
+        status_counts = defaultdict(int)
+        for status, _ in outcomes:
+            status_counts[status] += 1
+        multipath_statuses = ",".join(f"{status}:{count}" for status, count in sorted(status_counts.items()))
+        minimum_path_share = f"{min(share for _, share in outcomes):.6f}" if outcomes else ""
         outlier_low = values[0]
         outlier_high = values[-1]
         outlier_low_label = "min"
@@ -942,7 +958,8 @@ with summary_path.open("w", encoding="utf-8") as summary:
             f"{socket_sndbuf_requested}\t{socket_sndbuf_effective}\t"
             f"{socket_rcvbuf_requested}\t{socket_rcvbuf_effective}\t{metric}\t{row['samples']}\t"
             f"{row['min']:.6f}\t{row['p50']:.6f}\t"
-            f"{row['p90']:.6f}\t{row['p99']:.6f}\t{row['max']:.6f}\n"
+            f"{row['p90']:.6f}\t{row['p99']:.6f}\t{row['max']:.6f}\t"
+            f"{paths}\t{path_settle_us}\t{multipath_statuses}\t{minimum_path_share}\n"
         )
         print(
             f"quicperf_summary binary={binary} library={library} scenario={scenario} "
@@ -956,7 +973,9 @@ with summary_path.open("w", encoding="utf-8") as summary:
             f"socket_rcvbuf_requested={socket_rcvbuf_requested} socket_rcvbuf_effective={socket_rcvbuf_effective} "
             f"metric={metric} samples={row['samples']} "
             f"min={row['min']:.6f} p50={row['p50']:.6f} "
-            f"p90={row['p90']:.6f} p99={row['p99']:.6f} max={row['max']:.6f}"
+            f"p90={row['p90']:.6f} p99={row['p99']:.6f} max={row['max']:.6f} "
+            f"paths={paths} path_settle_us={path_settle_us} multipath_statuses={multipath_statuses} "
+            f"minimum_path_share={minimum_path_share}"
         )
 
 print(f"quicperf_summary_file path={summary_path}")
