@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import Counter
 from pathlib import Path
+
+from quicperf_stats import group_samples, load_samples
 
 
 LIBRARY_NAMES = {
@@ -11,6 +14,14 @@ LIBRARY_NAMES = {
     "picoperf": "picoquic",
     "tquicperf": "TQUIC",
     "xquicperf": "XQUIC",
+}
+
+# The multipath draft each library implements (docs/multipath-support.md).
+MULTIPATH_DRAFTS = {
+    "noqperf": "draft-21",
+    "picoperf": "draft-20",
+    "tquicperf": "draft-05",
+    "xquicperf": "draft-10",
 }
 
 BENCHMARK_NAMES = {
@@ -136,6 +147,21 @@ def load_rows(
     publication_rows = read_tsv(run_dir / "publication-results.tsv")
     row_stats = read_tsv(run_dir / "row-stats.tsv")
 
+    # Only the samples carry the path fields; a row counts the multipath
+    # status of its publication samples and keeps their smallest share.
+    path_fields: dict[tuple[str, str, str, str, str, str], dict[str, str]] = {}
+    for key, samples in group_samples(load_samples(run_dir / "adaptive-samples.tsv")).items():
+        measured = [sample for sample in samples if sample.measured and sample.phase in {"combined", "publication", ""}]
+        if not measured or measured[0].paths <= 1:
+            continue
+        statuses = Counter(sample.multipath_status for sample in measured)
+        path_fields[(key.binary, key.scenario, key.network, key.path_profile, key.metric, str(key.client_threads))] = {
+            "paths": str(measured[0].paths),
+            "draft": MULTIPATH_DRAFTS.get(key.binary, "-"),
+            "multipath_status": ", ".join(f"{status} {count}" for status, count in sorted(statuses.items())),
+            "minimum_path_share": f"{min(sample.minimum_path_share or 0.0 for sample in measured):.3f}",
+        }
+
     stats_by_key: dict[tuple[str, str, str, str, str, str], dict[str, str]] = {}
     best_stats: dict[tuple[str, str, str, str, str], dict[str, str]] = {}
     for row in row_stats:
@@ -226,6 +252,7 @@ def load_rows(
                 "sort_p50": sort_p50,
                 "sort_p90": sort_p90,
                 "sort_p99": sort_p99,
+                **path_fields.get((binary, scenario, network, path_profile, metric, client_threads), {}),
             }
         )
 
@@ -311,26 +338,35 @@ def render_markdown(
         "",
     ]
 
+    # A run measures one path setting, so single-path pages get no path columns.
+    multipath = any("paths" in row for row in rows)
     for benchmark, benchmark_rows in grouped_by_benchmark(rows):
         heading = benchmark if benchmark.startswith("0-RTT") else benchmark.title()
+        header = "| Library | Network | CC | Client threads | Samples | Status | Unit | p50 | p90 | p99 |"
+        rule = "|---|---|---|---:|---:|---|---|---:|---:|---:|"
+        if multipath:
+            header += " Paths | Draft | Multipath status | Minimum path share |"
+            rule += "---:|---|---|---:|"
         lines.extend(
             [
                 f"### {heading}",
                 "",
                 BENCHMARK_SUMMARIES.get(benchmark_rows[0]["scenario"], ""),
                 "",
-                (
-                    "| Library | Network | CC | Client threads | Samples | "
-                    "Status | Unit | p50 | p90 | p99 |"
-                ),
-                "|---|---|---|---:|---:|---|---|---:|---:|---:|",
+                header,
+                rule,
             ]
         )
         for row in benchmark_rows:
-            lines.append(
+            line = (
                 "| {library} | {network} | {congestion_controller} | {client_threads} | "
                 "{samples} | {status} | {unit} | {p50} | {p90} | {p99} |".format(**row)
             )
+            if multipath:
+                line += " {} | {} | {} | {} |".format(
+                    row.get("paths", "-"), row.get("draft", "-"), row.get("multipath_status", "-"), row.get("minimum_path_share", "-")
+                )
+            lines.append(line)
         lines.append("")
 
     lines.extend(
@@ -341,6 +377,14 @@ def render_markdown(
             "- A completed row with CI, spread, or drift problems is inconclusive/noisy, not extended in the same run.",
             "- DATAGRAM rows report delivered unique echo rate; delivery/loss counters are in the raw sample TSV.",
             "- `idle_footprint` reports server RSS delta per connection, where lower is better.",
+            *(
+                [
+                    "- Each library implements a different multipath draft, named in the Draft column; no row ranks RFC 10069 implementations.",
+                    "- `path_below_share` and `path_unused` show the library's path scheduling, not path aggregation. On loopback, multipath rows measure per-path CPU overhead only.",
+                ]
+                if multipath
+                else []
+            ),
             (
                 "- Row-level caveats and full gate reasons are in "
                 f"[`publication-results.tsv`]({artifact_dir}/publication-results.tsv), "
