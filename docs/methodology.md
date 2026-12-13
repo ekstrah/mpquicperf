@@ -126,7 +126,8 @@ handshake, the validation of the extra paths and, in duration mode, the drain
 after the window do not count; a duration `datagram` row counts its echo
 drain, as its delivered datagrams do), and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
-negotiated and some path carried data. The line's `multipath_status` is
+negotiated, every client socket sent and received packets before the window,
+and some path carried data in it. The line's `multipath_status` is
 `all_paths_used` when each path carried at least 1% of the bytes that the
 client's sockets sent and received during the window, `path_below_share` when a
 path carried less, and `path_unused` when a path carried nothing:

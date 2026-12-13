@@ -1267,7 +1267,13 @@ int main(int argc, char *argv[])
         }
         for (uint16_t path = 0; path < client->pathCount(); ++path)
         {
-          windowCounters.push_back(client->countersForPath(path));
+          const NetworkPathCounters counters = client->countersForPath(path);
+          if (counters.bytesSent == 0 || counters.bytesReceived == 0)
+          {
+            fprintf(stderr, "%s: path %u did not exchange packets before the measured window\n", benchmarkLibrary(), path);
+            abort();
+          }
+          windowCounters.push_back(counters);
         }
       }
       client->windowEndCounters.clear();
