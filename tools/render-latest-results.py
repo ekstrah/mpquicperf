@@ -148,15 +148,18 @@ def load_rows(
     row_stats = read_tsv(run_dir / "row-stats.tsv")
 
     # Only the samples carry the path fields; a row counts the multipath
-    # status of its publication samples and keeps their smallest share.
+    # status of the samples behind its published statistic (the fixed suite's
+    # publication samples, the adaptive suite's discovery and confirm samples)
+    # and keeps their smallest share.
     path_fields: dict[tuple[str, str, str, str, str, str], dict[str, str]] = {}
     for key, samples in group_samples(load_samples(run_dir / "adaptive-samples.tsv")).items():
-        measured = [sample for sample in samples if sample.measured and sample.phase in {"combined", "publication", ""}]
+        measured = [sample for sample in samples if sample.measured and sample.phase in {"publication", "discovery", "confirm", ""}]
         if not measured or measured[0].paths <= 1:
             continue
         statuses = Counter(sample.multipath_status for sample in measured)
         path_fields[(key.binary, key.scenario, key.network, key.path_profile, key.metric, str(key.client_threads))] = {
             "paths": str(measured[0].paths),
+            "settle_gap": f"{(measured[0].path_settle_us or 0) / 1000:g} ms",
             "draft": MULTIPATH_DRAFTS.get(key.binary, "-"),
             "multipath_status": ", ".join(f"{status} {count}" for status, count in sorted(statuses.items())),
             "minimum_path_share": f"{min(sample.minimum_path_share or 0.0 for sample in measured):.3f}",
@@ -345,8 +348,8 @@ def render_markdown(
         header = "| Library | Network | CC | Client threads | Samples | Status | Unit | p50 | p90 | p99 |"
         rule = "|---|---|---|---:|---:|---|---|---:|---:|---:|"
         if multipath:
-            header += " Paths | Draft | Multipath status | Minimum path share |"
-            rule += "---:|---|---|---:|"
+            header += " Paths | Settle gap | Draft | Multipath status | Minimum path share |"
+            rule += "---:|---:|---|---|---:|"
         lines.extend(
             [
                 f"### {heading}",
@@ -363,8 +366,12 @@ def render_markdown(
                 "{samples} | {status} | {unit} | {p50} | {p90} | {p99} |".format(**row)
             )
             if multipath:
-                line += " {} | {} | {} | {} |".format(
-                    row.get("paths", "-"), row.get("draft", "-"), row.get("multipath_status", "-"), row.get("minimum_path_share", "-")
+                line += " {} | {} | {} | {} | {} |".format(
+                    row.get("paths", "-"),
+                    row.get("settle_gap", "-"),
+                    row.get("draft", "-"),
+                    row.get("multipath_status", "-"),
+                    row.get("minimum_path_share", "-"),
                 )
             lines.append(line)
         lines.append("")

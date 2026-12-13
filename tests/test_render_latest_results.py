@@ -22,13 +22,13 @@ def load_renderer():
 
 
 class RenderLatestResultsTests(unittest.TestCase):
-    def render(self, line: str) -> str:
+    def render(self, line: str, sample_phase: str = "publication", stats_phase: str = "publication") -> str:
         renderer = load_renderer()
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             log = run_dir / "picoperf-download-syscall-loopback-1.client.log"
             log.write_text(line + "\n", encoding="utf-8")
-            sample = dataclasses.replace(parse_client_log_samples(log)[0], phase="publication", block_id="b1")
+            sample = dataclasses.replace(parse_client_log_samples(log)[0], phase=sample_phase, block_id="b1")
             below = dataclasses.replace(sample, sample_id="s2", multipath_status="path_below_share", minimum_path_share=0.009)
             write_samples(run_dir / "adaptive-samples.tsv", [sample, below] if sample.paths > 1 else [sample])
             (run_dir / "publication-results.tsv").write_text(
@@ -38,17 +38,20 @@ class RenderLatestResultsTests(unittest.TestCase):
             )
             (run_dir / "row-stats.tsv").write_text(
                 "binary\tscenario\tnetwork\tpath_profile\tmetric\tclient_threads\tphase\tsamples\tmedian\tp90\tp99\n"
-                "picoperf\tdownload\tsyscall\tloopback\tthroughput_gbps\t1\tpublication\t2\t1.3\t1.2\t1.1\n",
+                f"picoperf\tdownload\tsyscall\tloopback\tthroughput_gbps\t1\t{stats_phase}\t2\t1.3\t1.2\t1.1\n",
                 encoding="utf-8",
             )
             return renderer.render_markdown(renderer.load_rows(run_dir), Path("results/test"), run_dir)
 
     def test_multipath_rows_name_paths_draft_and_status_counts(self):
-        markdown = self.render(MULTIPATH_LINE)
+        # The fixed suite publishes its publication samples; the adaptive
+        # suite publishes a combined statistic over discovery and confirm.
+        for sample_phase, stats_phase in (("publication", "publication"), ("discovery", "combined"), ("confirm", "combined")):
+            markdown = self.render(MULTIPATH_LINE, sample_phase, stats_phase)
 
-        self.assertIn("| Paths | Draft | Multipath status | Minimum path share |", markdown)
-        self.assertIn("| 2 | draft-20 | all_paths_used 1, path_below_share 1 | 0.009 |", markdown)
-        self.assertIn("no row ranks RFC 10069 implementations", markdown)
+            self.assertIn("| Paths | Settle gap | Draft | Multipath status | Minimum path share |", markdown)
+            self.assertIn("| 2 | 30 ms | draft-20 | all_paths_used 1, path_below_share 1 | 0.009 |", markdown)
+            self.assertIn("no row ranks RFC 10069 implementations", markdown)
 
     def test_single_path_pages_have_no_path_columns(self):
         markdown = self.render(SINGLE_PATH_LINE)
