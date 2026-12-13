@@ -126,6 +126,22 @@ static const char *multipathStatus(double minimumShare)
   return status;
 }
 
+// Why a multipath row cannot run, or nullptr. Multipath is wired for the
+// scenarios that run one connection per thread.
+static const char *multipathUnsupportedReason(bool supportsMultipath)
+{
+  const char *reason = nullptr;
+  if (benchmarkPathCount > 1 && !supportsMultipath)
+  {
+    reason = "requires_multipath_adapter";
+  }
+  else if (benchmarkPathCount > 1 && (benchmarkIsResumptionScenario() || benchmarkIsConnect() || benchmarkIsIdleFootprint()))
+  {
+    reason = "multipath_not_wired_for_scenario";
+  }
+  return reason;
+}
+
 // The path fields of a client result line; minimumShare is the smallest path
 // share over all client threads.
 static std::string clientResultPathFields(double minimumShare)
@@ -456,8 +472,10 @@ static void configureBenchmarkScenarioProfile(void)
   benchmarkTargetBytes = envU64("QUICPERF_TARGET_BYTES", 0);
   benchmarkTargetOperations = envU64("QUICPERF_TARGET_OPERATIONS", 0);
   benchmarkTargetConnections = envU64("QUICPERF_TARGET_CONNECTIONS", 0);
-  const uint64_t pathCount = envU64("QUICPERF_PATHS", 1);
-  if (pathCount > 8)
+  // envU64() maps 0 to its fallback, and 0 paths is an error here.
+  const char *pathText = getenv("QUICPERF_PATHS");
+  const uint64_t pathCount = pathText != nullptr && pathText[0] != '\0' ? envU64("QUICPERF_PATHS", 0) : 1;
+  if (pathCount == 0 || pathCount > 8)
   {
     fprintf(stderr, "QUICPERF_PATHS must be in [1, 8]\n");
     exit(2);
@@ -856,6 +874,13 @@ int main(int argc, char *argv[])
         delete server;
         std::exit(77);
       }
+      if (const char *reason = multipathUnsupportedReason(server->supportsMultipath()); reason != nullptr)
+      {
+        printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
+        delete server;
+        std::exit(77);
+      }
       printf("quicperf_server_ready library=%s scenario=%s role=server network=%s address=%s local_address=%s remote_address=%s path_profile=%s port=%u\n",
              benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario),
              benchmarkNetworkLabel(network), argv[3], localAddressText, remoteAddressText, benchmarkPathProfile, static_cast<unsigned>(serverPort));
@@ -1033,26 +1058,12 @@ int main(int argc, char *argv[])
         std::exit(77);
       }
 
-      if (benchmarkPathCount > 1)
+      if (const char *reason = multipathUnsupportedReason(client->supportsMultipath()); reason != nullptr)
       {
-        // Multipath is wired for the scenarios that run one connection per
-        // thread through the common path below.
-        const char *reason = nullptr;
-        if (!client->supportsMultipath())
-        {
-          reason = "requires_multipath_adapter";
-        }
-        else if (benchmarkIsResumptionScenario() || benchmarkIsConnect() || benchmarkIsIdleFootprint())
-        {
-          reason = "multipath_not_wired_for_scenario";
-        }
-        if (reason != nullptr)
-        {
-          printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
-                 benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
-          delete client;
-          std::exit(77);
-        }
+        printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
+        delete client;
+        std::exit(77);
       }
 
       if (benchmarkIsResumptionScenario())

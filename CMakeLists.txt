@@ -228,11 +228,20 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   if(TARGET tcpperf)
-    add_test(NAME multipath_unsupported_tcpperf COMMAND tcpperf client syscall loopback download
+    foreach(QUICPERF_ROLE IN ITEMS client server)
+      add_test(NAME multipath_unsupported_${QUICPERF_ROLE}_tcpperf COMMAND tcpperf ${QUICPERF_ROLE} syscall loopback download
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(multipath_unsupported_${QUICPERF_ROLE}_tcpperf PROPERTIES TIMEOUT 10
+        ENVIRONMENT "QUICPERF_PATHS=2"
+        PASS_REGULAR_EXPRESSION "status=unsupported reason=requires_multipath_adapter")
+    endforeach()
+  endif()
+  if(TARGET picoperf)
+    add_test(NAME multipath_zero_paths_picoperf COMMAND picoperf client syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-    set_tests_properties(multipath_unsupported_tcpperf PROPERTIES TIMEOUT 10
-      ENVIRONMENT "QUICPERF_PATHS=2"
-      PASS_REGULAR_EXPRESSION "status=unsupported reason=requires_multipath_adapter")
+    set_tests_properties(multipath_zero_paths_picoperf PROPERTIES TIMEOUT 10
+      ENVIRONMENT "QUICPERF_PATHS=0"
+      PASS_REGULAR_EXPRESSION "QUICPERF_PATHS must be in \\[1, 8\\]")
   endif()
   # The udp_gro label reports QUICPERF_UDP_GRO, independently of QUICPERF_UDP_GSO.
   foreach(QUICPERF_LABEL_TARGET IN ITEMS picoperf noqperf tquicperf xquicperf)
