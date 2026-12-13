@@ -23,10 +23,11 @@ for backend in syscall iouring; do
   status=$?
   kill "$server" 2> /dev/null
   wait "$server" 2> /dev/null
-  # The client aborts unless multipath was negotiated and both paths carried
-  # data during the measured window. A library may send all its ACKs on path 0.
+  # The client aborts unless multipath was negotiated and every path exchanged
+  # packets before the window. A 16 MiB download reaches the client on both
+  # paths; a library may send all its ACKs on path 0.
   if [ "$status" -eq 0 ] &&
-    grep -qE '^quicperf_multipath .* paths=2 path_settle_us=30000 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) .*path1_bytes_received=[1-9]' "$log" &&
+    grep -qE '^quicperf_multipath .* paths=2 path_settle_us=30000 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) .*path0_bytes_received=[1-9].*path1_bytes_received=[1-9]' "$log" &&
     grep -qE '^quicperf_result .* paths=2 path_settle_us=30000 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ ' "$log"; then
     echo "$backend: two paths ok, $(grep -oE 'multipath_status=[a-z_]+' "$log")"
   else
@@ -44,8 +45,8 @@ for backend in syscall iouring; do
   kill "$server" 2> /dev/null
   wait "$server" 2> /dev/null
   line=$(grep -m1 '^quicperf_multipath ' "$log")
-  sent=$(grep -oE 'path[0-9]+_bytes_sent=[0-9]+' <<< "$line" | cut -d= -f2 | paste -sd+ | bc)
-  received=$(grep -oE 'path[0-9]+_bytes_received=[0-9]+' <<< "$line" | cut -d= -f2 | paste -sd+ | bc)
+  sent=$(grep -oE 'path[0-9]+_bytes_sent=[0-9]+' <<< "$line" | awk -F= '{ total += $2 } END { if (NR) print total }')
+  received=$(grep -oE 'path[0-9]+_bytes_received=[0-9]+' <<< "$line" | awk -F= '{ total += $2 } END { if (NR) print total }')
   if [ "$status" -eq 0 ] && [ -n "$sent" ] && [ "$sent" -lt 1200 ] && [ -n "$received" ] && [ "$received" -lt 1200 ]; then
     echo "$backend: 1 byte, window sent $sent and received $received bytes"
   else

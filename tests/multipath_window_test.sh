@@ -21,7 +21,7 @@ for backend in syscall iouring; do
   status=$?
   kill "$server" 2> /dev/null
   wait "$server" 2> /dev/null
-  received=$(grep -m1 '^quicperf_multipath ' "$log" | grep -oE 'path[0-9]+_bytes_received=[0-9]+' | cut -d= -f2 | paste -sd+ | bc)
+  received=$(grep -m1 '^quicperf_multipath ' "$log" | grep -oE 'path[0-9]+_bytes_received=[0-9]+' | awk -F= '{ total += $2 } END { if (NR) print total }')
   measured=$(grep -m1 '^quicperf_result ' "$log" | grep -oE 'total_units=[0-9]+' | cut -d= -f2)
   if [ "$status" -eq 0 ] && [ -n "$received" ] && [ -n "$measured" ] && [ "$measured" -gt 0 ] &&
     [ $((received * 100)) -le $((measured * 115)) ]; then
