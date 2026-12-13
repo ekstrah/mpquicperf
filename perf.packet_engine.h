@@ -173,7 +173,7 @@ private:
   // because the engine tells paths apart by their remote address. The client
   // picks the socket from the destination port; the server replies from the
   // socket that last received from that remote.
-  uint16_t serverBasePort = 0;
+  struct sockaddr_in6 server = {};
   std::map<std::pair<std::array<uint8_t, 16>, uint16_t>, uint16_t> pathOfRemote;
 
   static std::pair<std::array<uint8_t, 16>, uint16_t> remoteKey(const struct sockaddr_in6& remote)
@@ -185,17 +185,26 @@ private:
 
   uint16_t pathForDestination(const struct sockaddr_in6& destination)
   {
+    uint16_t path = 0;
+    bool known = false;
     if constexpr (mode & Mode::client)
     {
-      const uint16_t path = static_cast<uint16_t>(ntohs(destination.sin6_port) - serverBasePort);
-      return path < networkHub->pathCount() ? path : 0;
+      path = static_cast<uint16_t>(ntohs(destination.sin6_port) - ntohs(server.sin6_port));
+      known = IN6_ARE_ADDR_EQUAL(&destination.sin6_addr, &server.sin6_addr) && path < networkHub->pathCount();
     }
     else
     {
       // ponytail: one map lookup per sent packet; cache per connection if it shows in a profile
       const auto found = pathOfRemote.find(remoteKey(destination));
-      return found == pathOfRemote.end() ? 0 : found->second;
+      known = found != pathOfRemote.end();
+      path = known ? found->second : 0;
     }
+    if (!known)
+    {
+      fprintf(stderr, "%s: a packet goes to port %u, which no path reaches\n", Abi::label, ntohs(destination.sin6_port));
+      abort();
+    }
+    return path;
   }
 
   void receivePacket(UDPContext *msg)
@@ -2921,26 +2930,25 @@ public:
   {
     if constexpr (mode & Mode::client)
     {
+      server = *reinterpret_cast<struct sockaddr_in6 *>(address);
       typename Abi::addr_t remote = packetAddrFromSockaddr(address);
       check(Abi::connect(engine, &remote, nowUs(), &connection));
       while (Abi::isConnected(engine, connection, nowUs()) != 1)
       {
         pumpOnce();
       }
-      openExtraPaths(address);
+      openExtraPaths();
     }
   }
 
   // Multipath: open one path per extra client socket, to the server port of
   // that path, and wait until each is established.
-  void openExtraPaths(struct sockaddr *address)
+  void openExtraPaths(void)
   {
     if (networkHub->pathCount() < 2)
     {
       return;
     }
-    struct sockaddr_in6 server = *reinterpret_cast<struct sockaddr_in6 *>(address);
-    serverBasePort = ntohs(server.sin6_port);
     const uint64_t deadlineUs = nowUs() + 5'000'000;
     uint16_t opened = 1;
     uint64_t established = 0;
@@ -2955,8 +2963,9 @@ public:
       }
       if (opened < networkHub->pathCount())
       {
-        server.sin6_port = htons(static_cast<uint16_t>(serverBasePort + opened));
-        typename Abi::addr_t remote = packetAddrFromSockaddr(reinterpret_cast<struct sockaddr *>(&server));
+        struct sockaddr_in6 pathServer = server;
+        pathServer.sin6_port = htons(static_cast<uint16_t>(ntohs(server.sin6_port) + opened));
+        typename Abi::addr_t remote = packetAddrFromSockaddr(reinterpret_cast<struct sockaddr *>(&pathServer));
         const int result = Abi::openPath(engine, connection, &remote, nowUs());
         check(result);
         opened += result == 1 ? 1 : 0;

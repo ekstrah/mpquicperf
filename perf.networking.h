@@ -973,21 +973,25 @@ public:
     return static_cast<uint16_t>(sockets.size());
   }
 
-  // The path whose socket is bound to this address and port, or 0 when no
-  // socket is: a library may not know the local address of path 0 yet.
+  // The path whose socket is bound to this address and port. A library may
+  // not know the local address of path 0 yet, and leaves it unset.
   uint16_t pathForLocalAddress(const struct sockaddr *local)
   {
     uint16_t found = 0;
     if (local != nullptr && local->sa_family == AF_INET6)
     {
       const struct sockaddr_in6 *wanted = reinterpret_cast<const struct sockaddr_in6 *>(local);
-      for (uint16_t path = 1; path < pathCount() && found == 0; ++path)
+      bool matched = false;
+      for (uint16_t path = 0; path < pathCount() && !matched; ++path)
       {
         const struct sockaddr_in6 *bound = socket(path).template address<struct sockaddr_in6>();
-        if (bound->sin6_port == wanted->sin6_port && IN6_ARE_ADDR_EQUAL(&bound->sin6_addr, &wanted->sin6_addr))
-        {
-          found = path;
-        }
+        matched = bound->sin6_port == wanted->sin6_port && IN6_ARE_ADDR_EQUAL(&bound->sin6_addr, &wanted->sin6_addr);
+        found = matched ? path : 0;
+      }
+      if (!matched)
+      {
+        fprintf(stderr, "quicperf: a packet leaves from port %u, which no path socket is bound to\n", ntohs(wanted->sin6_port));
+        abort();
       }
     }
     return found;
