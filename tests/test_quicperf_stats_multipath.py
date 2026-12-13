@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import dataclasses
+import importlib.util
 import sys
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from quicperf_stats import group_samples, load_samples, parse_client_log_samples, write_samples  # noqa: E402
+from quicperf_stats import SAMPLE_FIELDS, group_samples, load_samples, parse_client_log_samples, write_samples  # noqa: E402
 
 
 # A picoperf 2-path download result line, shortened in adapter_features.
@@ -61,6 +62,47 @@ class QuicperfStatsMultipathTests(unittest.TestCase):
             group_samples([multipath, self.parse_line(SINGLE_PATH_LINE)[0]])
         with self.assertRaises(ValueError):
             group_samples([multipath, other_gap])
+        # An unsupported 2-path row has no settle gap but still a path count.
+        unsupported = dataclasses.replace(multipath, status="unsupported", value=None, path_settle_us=None, multipath_status="", minimum_path_share=None)
+        with self.assertRaises(ValueError):
+            group_samples([unsupported, self.parse_line(SINGLE_PATH_LINE)[0]])
+
+    def test_appending_keeps_one_layout_and_one_path_setting(self):
+        multipath, single = self.parse_line(MULTIPATH_LINE)[0], self.parse_line(SINGLE_PATH_LINE)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "samples.tsv"
+            write_samples(path, [multipath])
+            write_samples(path, [dataclasses.replace(multipath, sample_id="again")], append=True)
+            self.assertEqual(len(load_samples(path)), 2)
+            with self.assertRaises(ValueError):
+                write_samples(path, [single], append=True)
+
+            older = Path(tmp) / "older.tsv"
+            older.write_text("\t".join(SAMPLE_FIELDS[:-4]) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                write_samples(older, [multipath], append=True)
+
+    def test_combining_sweeps_keeps_one_path_setting(self):
+        spec = importlib.util.spec_from_file_location("combine_saturation_sweeps", ROOT / "tools" / "combine-saturation-sweeps.py")
+        combine = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(combine)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sweeps = []
+            for name, line in (("one-path", SINGLE_PATH_LINE), ("two-path", MULTIPATH_LINE)):
+                run = root / name / "run"
+                run.mkdir(parents=True)
+                (run / "picoperf-download-syscall-loopback-1.client.log").write_text(line + "\n", encoding="utf-8")
+                (root / name / "saturation-samples.tsv").write_text(
+                    "binary\tscenario\tnetwork\tpath_profile\tthreads\tstatus\tmetric\tsamples\tout_dir\n"
+                    f"picoperf\tdownload\tsyscall\tloopback\t1\tok\tthroughput_gbps\t1\t{run}\n",
+                    encoding="utf-8",
+                )
+                sweeps.append(root / name)
+
+            self.assertEqual(len(combine.combine_rows(root, root / "combined-one", sweeps[:1])), 1)
+            with self.assertRaises(ValueError):
+                combine.combine_rows(root, root / "combined-both", sweeps)
 
 
 if __name__ == "__main__":

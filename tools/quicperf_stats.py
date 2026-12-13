@@ -435,6 +435,13 @@ def write_samples(path: Path | str, samples: list[Sample], append: bool = False)
     sample_path = Path(path)
     sample_path.parent.mkdir(parents=True, exist_ok=True)
     write_header = not append or not sample_path.exists() or sample_path.stat().st_size == 0
+    if not write_header:
+        # Appending joins samples of different runs: same columns, same path setting.
+        with sample_path.open("r", encoding="utf-8", newline="") as handle:
+            header = handle.readline().rstrip("\n").split("\t")
+        if header != SAMPLE_FIELDS:
+            raise ValueError(f"{sample_path} has another sample layout; write the new samples to a new file")
+        group_samples(load_samples(sample_path) + samples)
     with sample_path.open("a" if append else "w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=SAMPLE_FIELDS, lineterminator="\n")
         if write_header:
@@ -489,16 +496,22 @@ def sample_to_row(sample: Sample) -> dict[str, str]:
     }
 
 
+def check_one_path_setting(key: object, samples: Iterable[Sample]) -> None:
+    # The row key leaves out the path setting: one run measures one setting.
+    # Unsupported rows carry the path count but no settle gap.
+    items = list(samples)
+    settings = {(sample.paths, sample.path_settle_us) for sample in items if sample.status == "ok"}
+    if len({sample.paths for sample in items}) > 1 or len(settings) > 1:
+        raise ValueError(f"{key} mixes path settings {sorted(settings, key=str)}")
+
+
 def group_samples(samples: list[Sample]) -> dict[RowKey, list[Sample]]:
     groups: dict[RowKey, list[Sample]] = defaultdict(list)
     for sample in samples:
         if sample.metric:
             groups[sample.row_key].append(sample)
-    # The row key leaves out the path setting: one run measures one setting.
     for key, items in groups.items():
-        settings = {(sample.paths, sample.path_settle_us) for sample in items if sample.status == "ok"}
-        if len(settings) > 1:
-            raise ValueError(f"{key} mixes path settings {sorted(settings, key=str)}")
+        check_one_path_setting(key, items)
     return dict(groups)
 
 

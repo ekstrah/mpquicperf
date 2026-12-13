@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quicperf_stats import bad_tail_quantile, parse_client_log_samples, quantile
+from quicperf_stats import Sample, bad_tail_quantile, check_one_path_setting, parse_client_log_samples, quantile
 
 
 @dataclass
@@ -61,17 +61,17 @@ def resolve_out_dir(repo_root: Path, row: dict[str, str]) -> Path | None:
     return path
 
 
-def raw_values(out_dir: Path, expected_metric: str) -> list[float]:
-    values = []
+def raw_samples(out_dir: Path, expected_metric: str) -> list[Sample]:
+    samples = []
     if not out_dir.exists():
-        return values
+        return samples
     for path in sorted(out_dir.glob("*.client.log")):
         if ".warmup." in path.name:
             continue
         for sample in parse_client_log_samples(path):
             if sample.metric == expected_metric and sample.value is not None:
-                values.append(sample.value)
-    return values
+                samples.append(sample)
+    return samples
 
 
 def link_client_logs(source: Path, target: Path, label: str) -> None:
@@ -187,7 +187,7 @@ def combine_rows(repo_root: Path, combined_root: Path, sweep_dirs: list[Path]) -
         binary, scenario, network, path_profile, threads = key
         metric = next((row.get("metric", "") for _, row in source_rows if row.get("metric")), "")
         target_dir = combined_root / f"{binary}-{scenario}-{network}-{path_profile}-t{threads}"
-        values: list[float] = []
+        samples: list[Sample] = []
         source_statuses = []
         source_reasons = []
         for sweep_dir, row in source_rows:
@@ -201,8 +201,11 @@ def combine_rows(repo_root: Path, combined_root: Path, sweep_dirs: list[Path]) -
             if not out_dir:
                 continue
             label = sweep_dir.name
-            values.extend(raw_values(out_dir, metric))
+            samples.extend(raw_samples(out_dir, metric))
             link_client_logs(out_dir, target_dir, label)
+
+        check_one_path_setting(key, samples)
+        values = [sample.value for sample in samples]
 
         if values:
             values.sort()
