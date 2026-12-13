@@ -229,7 +229,6 @@ private:
     bool complete = false;
   };
   std::vector<std::unique_ptr<DatagramConnState>> datagramServerConns;
-  uint64_t datagramServerDoneStreams = 0;
   uint64_t datagramServerDrainDeadlineUs = 0;
   uint64_t datagramClientSent = 0;
   uint64_t datagramClientReceived = 0;
@@ -1012,7 +1011,10 @@ private:
     {
       return;
     }
-    if (datagramServerDoneStreams < benchmarkServerTargetConnections)
+    // A client is done once it sent the done signal or closed the connection.
+    const auto doneClients = std::count_if(datagramServerConns.begin(), datagramServerConns.end(),
+                                           [](const auto& conn) { return conn->clientDone; });
+    if (static_cast<uint64_t>(doneClients) < benchmarkServerTargetConnections)
     {
       return;
     }
@@ -1039,7 +1041,6 @@ private:
       return;
     }
     state->complete = true;
-    ++datagramServerDoneStreams;
     markDatagramServerComplete(state->datagramState);
   }
 
@@ -2154,7 +2155,12 @@ private:
       {
         if (benchmarkScenario == BenchmarkScenario::datagram)
         {
-          self->sendDatagramDoneSignal();
+          // The stream is writable as soon as it exists; the done signal
+          // waits until every DATAGRAM was sent.
+          if (self->datagramClientSendBudgetReached())
+          {
+            self->sendDatagramDoneSignal();
+          }
           return 0;
         }
         self->streamWriteBackpressure = false;
@@ -4108,8 +4114,23 @@ public:
   {
     if constexpr (mode & Mode::client)
     {
+      if (benchmarkScenario == BenchmarkScenario::datagram)
+      {
+        // The close tells the server the client is done, also when the done
+        // signal still waits in XQUIC's send queue behind the DATAGRAMs.
+        const uint64_t deadlineUs = timeNowUs() + 5'000'000;
+        while (!closed && timeNowUs() < deadlineUs)
+        {
+          advance(1);
+        }
+        if (!closed)
+        {
+          fprintf(stderr, "xquic: the DATAGRAM connection is still open 5 s after the run\n");
+          abort();
+        }
+        return;
+      }
       if (benchmarkScenarioIsGenericStreamWorkload(benchmarkScenario) ||
-          benchmarkScenario == BenchmarkScenario::datagram ||
           benchmarkIsUpload() ||
           clientCompletionAckReceived || clientStreamClosed || closed)
       {

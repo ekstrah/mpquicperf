@@ -224,7 +224,7 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   # DATAGRAMs start with the measured window, after the paths settle.
-  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf tquicperf)
+  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf xquicperf tquicperf)
     if(TARGET ${QUICPERF_MULTIPATH_TARGET})
       add_test(NAME multipath_datagram_${QUICPERF_MULTIPATH_TARGET}
         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_datagram_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>
