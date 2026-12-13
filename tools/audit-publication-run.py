@@ -89,9 +89,12 @@ def audit_sweep(root: Path, args: argparse.Namespace) -> tuple[Path, bool, list[
         metric = selected.get("metric", "")
         threads = selected.get("selected_threads", "")
 
-        allowed_unsupported = binary == "tcpperf" and network == "iouring"
+        # Multipath runs only the scenarios with one connection per client
+        # thread, and tcpperf has no multipath (docs/methodology.md).
+        multipath_unsupported = selected.get("reason", "") in {"requires_multipath_adapter", "multipath_not_wired_for_scenario"}
+        allowed_unsupported = (binary == "tcpperf" and network == "iouring") or multipath_unsupported
         if status == "unsupported" and allowed_unsupported:
-            unsupported_note = "allowed_sidecar_unsupported"
+            unsupported_note = "allowed_multipath_unsupported" if multipath_unsupported else "allowed_sidecar_unsupported"
             audit_row = {
                 "sweep": root.name,
                 "binary": binary,
@@ -100,7 +103,7 @@ def audit_sweep(root: Path, args: argparse.Namespace) -> tuple[Path, bool, list[
                 "path_profile": profile,
                 "selection_status": status,
                 "row_status": status,
-                "publication_role": "sidecar",
+                "publication_role": "multipath_unsupported" if multipath_unsupported else "sidecar",
                 "metric": metric,
                 "row_threads": threads,
                 "selected_threads": threads,

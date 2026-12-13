@@ -150,8 +150,9 @@ library's scheduling and is never presented as path aggregation.
 Adapters without multipath report the row as unsupported. All four
 QUIC adapters support it, for the scenarios that run one connection
 per client thread; `connect`, `resumed_connect`, `zero_rtt_reqresp` and
-`idle_footprint` are not wired. noq tells paths apart by remote address and
-local IP address, so a `noqperf` server listens on one port per path
+`idle_footprint` are not wired. The publication audit accepts both kinds of
+unsupported row and lists them as unsupported. noq tells paths apart by remote
+address and local IP address, so a `noqperf` server listens on one port per path
 (`QUICPERF_SERVER_PORT` + path index) and path i joins client socket i with
 server port i. `picoperf`, `xquicperf` and `tquicperf` servers keep one port,
 and the client's sockets tell their paths apart. Each library runs its default
