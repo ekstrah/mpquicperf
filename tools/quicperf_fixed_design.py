@@ -562,7 +562,8 @@ def audit_reason_is_noisy(reason: str) -> bool:
     return any(item.startswith(noisy_prefixes) for item in reason.split(";") if item)
 
 def fixed_status(samples: list[Sample], stats: RowStats, required_samples: int) -> tuple[str, str, str, str]:
-    bad = [sample for sample in samples if sample.phase != "warmup" and sample.status not in {"", "ok"}]
+    # An unsupported attempt ends the row, warmup or not.
+    bad = [sample for sample in samples if sample.status not in {"", "ok"} and (sample.phase != "warmup" or sample.status == "unsupported")]
     if any(sample.status == "unsupported" for sample in bad):
         return "unsupported", "clean", "unsupported", next((sample.reason for sample in bad if sample.reason), "unsupported")
     if bad or stats.status == "failed":

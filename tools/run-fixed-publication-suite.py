@@ -57,7 +57,7 @@ def samples_for_plan(samples: list[Sample], row: PlanRow) -> list[Sample]:
         and sample.network == row.network
         and sample.path_profile == row.path_profile
         and sample.client_threads == row.client_threads
-        and sample.phase == "publication"
+        and (sample.phase == "publication" or sample.status == "unsupported")
     ]
 
 

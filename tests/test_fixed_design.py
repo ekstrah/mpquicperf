@@ -1,3 +1,4 @@
+import importlib.util
 import sys
 import tempfile
 import unittest
@@ -30,7 +31,7 @@ from quicperf_fixed_design import (  # noqa: E402
 from quicperf_stats import Sample, row_stats  # noqa: E402
 
 
-def make_sample(index: int, *, value: float = 1.0, status: str = "ok") -> Sample:
+def make_sample(index: int, *, value: float = 1.0, status: str = "ok", phase: str = "publication") -> Sample:
     return Sample(
         publication_id="fixed-test",
         round=index // 4 + 1,
@@ -45,7 +46,7 @@ def make_sample(index: int, *, value: float = 1.0, status: str = "ok") -> Sample
         server_connections=2,
         metric="throughput_gbps",
         value=value if status == "ok" else None,
-        phase="publication",
+        phase=phase,
         status=status,
         reason="" if status == "ok" else status,
         started_utc="",
@@ -432,6 +433,30 @@ class FixedDesignTests(unittest.TestCase):
         stats = row_stats(samples, row_stats_config(row, bootstrap_iters=200, seed=1))
 
         self.assertEqual(fixed_status(samples, stats, row.samples)[0], "failed")
+
+    def test_unsupported_warmup_row_makes_the_row_unsupported(self):
+        # The runner stops at the first unsupported attempt, which is a warmup
+        # attempt when the plan has warmup.
+        spec = importlib.util.spec_from_file_location("run_fixed_publication_suite", ROOT / "tools" / "run-fixed-publication-suite.py")
+        suite = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(suite)
+        row = PlanRow(
+            "ngtcp2perf",
+            "download",
+            "syscall",
+            "loopback",
+            client_threads=2,
+            mode="duration",
+            duration_ms=2000,
+            work_units=0,
+            samples=20,
+            warmup=1,
+            block_count=5,
+        )
+        samples = suite.samples_for_plan([make_sample(0, status="unsupported", phase="warmup")], row)
+        stats = row_stats(samples, row_stats_config(row, bootstrap_iters=200, seed=1))
+
+        self.assertEqual(fixed_status(samples, stats, row.samples)[0], "unsupported")
 
 
 if __name__ == "__main__":
