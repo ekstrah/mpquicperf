@@ -111,3 +111,16 @@ instead of deleting it.
   on squashing the local commits, or after Phase 5.
 - **Per-path RTT** moves to Phase 5, where shaped paths have round trips the
   settle gap must cover.
+- **Deferred findings of the pre-Phase-5 review** (2026-12-13):
+  - Phase 5: noq's client assumes one server IP address with one port per
+    path; per-path addresses in namespaces need per-path endpoints. XQUIC's
+    5 s limit on the DATAGRAM close could be short on slow, lossy paths.
+  - Phase 7: the audit accepts `multipath_not_wired_for_scenario` without
+    checking that the run had two or more paths (the files it reads have no
+    path column yet); `window_start_spread_us` goes into the samples and the
+    audit; the start barrier's 3 ms lead is checked at 8 and 16 threads.
+  - Later: the shell tests' random ports overlap the ephemeral range and have
+    no cleanup trap; the results page shows an unset settle gap as `0 ms`.
+- **picoquic DATAGRAM with two client threads** delivers about 3% of what it
+  sends at about 70k DATAGRAMs/s, against 71% at 1.08 M/s with one thread, on
+  one path. It predates this batch (`708bdd4`) and is not explained yet.
