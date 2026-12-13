@@ -35,6 +35,13 @@ network_path_helper="$root/tools/quicperf_network_path.py"
 path_variation="${QUICPERF_PATH_VARIATION:-1}"
 path_time_scale="${QUICPERF_PATH_TIME_SCALE:-1.0}"
 max_client_threads=16
+# noqperf's server binds one port per path, and multipath clients need
+# ephemeral ports.
+paths="${QUICPERF_PATHS:-1}"
+if [[ ! "$paths" =~ ^[1-8]$ ]]; then
+  echo "QUICPERF_PATHS must be in [1, 8]" >&2
+  exit 2
+fi
 
 timeout_for_scenario() {
   local scenario="$1"
@@ -323,9 +330,6 @@ done
 } >"$out_dir/environment.txt"
 
 port_slot_offset="${QUICPERF_PORT_SLOT_OFFSET:-}"
-# noqperf's server binds one port per path, and multipath clients need
-# ephemeral ports.
-paths="${QUICPERF_PATHS:-1}"
 port_policy="random_per_sample"
 client_port_policy="ephemeral"
 if [[ -n "${QUICPERF_SERVER_PORT:-}" ]]; then
