@@ -412,14 +412,21 @@ private:
 
   uint16_t socketForPathId(uint64_t pathId) const
   {
-    for (uint16_t path = 1; path < pathIds.size() && path < networkHub->pathCount(); ++path)
+    if (networkHub->pathCount() == 1)
     {
-      if (pathIds[path] == pathId)
-      {
-        return path;
-      }
+      return 0;
     }
-    return 0;
+    uint16_t path = 0;
+    while (path < pathIds.size() && pathIds[path] != pathId)
+    {
+      ++path;
+    }
+    if (path == pathIds.size())
+    {
+      fprintf(stderr, "xquic: a packet leaves on path ID %llu, which no path socket carries\n", static_cast<unsigned long long>(pathId));
+      abort();
+    }
+    return path;
   }
 
   static ssize_t sendOne(uint64_t pathId, const unsigned char *buf, size_t size, const struct sockaddr *peerAddr, socklen_t peerAddrLen, void *userData)

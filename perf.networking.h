@@ -974,18 +974,20 @@ public:
   }
 
   // The path whose socket is bound to this address and port. A library may
-  // not know the local address of path 0 yet, and leaves it unset.
+  // not know the local address of path 0 yet, and leaves it unset. The path
+  // sockets are IPv6, so an address of another family matches none.
   uint16_t pathForLocalAddress(const struct sockaddr *local)
   {
     uint16_t found = 0;
-    if (local != nullptr && local->sa_family == AF_INET6)
+    if (local != nullptr && local->sa_family != AF_UNSPEC)
     {
       const struct sockaddr_in6 *wanted = reinterpret_cast<const struct sockaddr_in6 *>(local);
       bool matched = false;
       for (uint16_t path = 0; path < pathCount() && !matched; ++path)
       {
         const struct sockaddr_in6 *bound = socket(path).template address<struct sockaddr_in6>();
-        matched = bound->sin6_port == wanted->sin6_port && IN6_ARE_ADDR_EQUAL(&bound->sin6_addr, &wanted->sin6_addr);
+        matched = local->sa_family == AF_INET6 && bound->sin6_port == wanted->sin6_port &&
+                  IN6_ARE_ADDR_EQUAL(&bound->sin6_addr, &wanted->sin6_addr);
         found = matched ? path : 0;
       }
       if (!matched)

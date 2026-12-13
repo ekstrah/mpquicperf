@@ -247,7 +247,8 @@ static int testSendErrorAborts(const char *label)
 }
 
 // A library's local address names its path, on path 0 too; an unset address
-// is path 0, and an address of no client socket stops the run.
+// is path 0, and an address of no client socket, or an IPv4 address with a
+// client socket's port, stops the run.
 static int testPathForLocalAddress(void)
 {
   int ret = 0;
@@ -266,22 +267,30 @@ static int testPathForLocalAddress(void)
     fprintf(stderr, "an unset local address is not path 0\n");
     ret = -1;
   }
-  pid_t child = fork();
-  if (child == 0)
-  {
-    prctl(PR_SET_DUMPABLE, 0); // the abort is expected: no core dump
-    struct sockaddr_in6 other = *client.socket(1).address<struct sockaddr_in6>();
-    other.sin6_port = htons(static_cast<uint16_t>(ntohs(other.sin6_port) ^ 1));
-    client.pathForLocalAddress(reinterpret_cast<struct sockaddr *>(&other));
-    _exit(0); // reached only if the unknown address was accepted
-  }
-  int status = 0;
-  waitpid(child, &status, 0);
-  if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
-  {
-    fprintf(stderr, "an address of no client socket: run continued (exit status %d)\n", status);
-    ret = -1;
-  }
+  auto stopsTheRun = [&](const char *label, const struct sockaddr *address) {
+    pid_t child = fork();
+    if (child == 0)
+    {
+      prctl(PR_SET_DUMPABLE, 0); // the abort is expected: no core dump
+      client.pathForLocalAddress(address);
+      _exit(0); // reached only if the address was accepted
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+    {
+      fprintf(stderr, "%s: run continued (exit status %d)\n", label, status);
+      ret = -1;
+    }
+  };
+  struct sockaddr_in6 other = *client.socket(1).address<struct sockaddr_in6>();
+  other.sin6_port = htons(static_cast<uint16_t>(ntohs(other.sin6_port) ^ 1));
+  stopsTheRun("an address of no client socket", reinterpret_cast<struct sockaddr *>(&other));
+  struct sockaddr_in ipv4 = {};
+  ipv4.sin_family = AF_INET;
+  ipv4.sin_port = client.socket(1).address<struct sockaddr_in6>()->sin6_port;
+  ipv4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  stopsTheRun("an IPv4 address", reinterpret_cast<struct sockaddr *>(&ipv4));
   fprintf(stderr, "path for local address: %s\n", ret == 0 ? "ok" : "FAILED");
   return ret;
 }

@@ -53,7 +53,8 @@ instead of deleting it.
   `requires_multipath_adapter` (`7b40a9a`, `3680e81`).
 - **A packet's address must match a path.** A packet whose local or remote
   address matches no path stops the run instead of going out on path 0
-  (2026-12-13, `a36cf62`).
+  (2026-12-13, `a36cf62`). XQUIC names a packet's path by its path ID; an ID
+  that no client socket carries also stops the run (2026-12-13).
 - **DATAGRAMs start with the measured window** on every adapter, so the settle
   before the window stays quiet (2026-12-13, `f3420e6`).
 - **An XQUIC DATAGRAM server accepts a client close as the end of the run.**
