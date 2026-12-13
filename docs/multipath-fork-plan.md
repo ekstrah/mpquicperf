@@ -5,10 +5,26 @@ in a read-only review of this repository and the agreed plan for turning it into
 a multipath QUIC benchmark. No source file had been changed when this was
 written; this document is the only addition.
 
-If you are an assistant picking this up: read this file, then `AGENTS.md`,
-`README.md` and `docs/methodology.md`, then re-check the repository state
-yourself before acting. Items marked **unverified** below are recollection, not
-something checked against this tree.
+Everything after the status section is the original handoff, kept as written;
+its "unverified" items and starting state are history. Decisions taken since
+are in `docs/multipath-decisions.md`, per-library support in
+`docs/multipath-support.md`.
+
+## Status on 2026-12-13
+
+- **Phases 0 to 2: done.** The tree builds; the `upstream` remote and the
+  `fork-base` tag exist; four libraries with multipath stay (picoquic, noq,
+  XQUIC, TQUIC) and the others, their results and tests are gone.
+- **Phase 3: done,** with one change to step 12: there is no
+  `multipath_download` scenario. `QUICPERF_PATHS` (1 to 8) runs the existing
+  scenarios on several paths; `connect`, `resumed_connect`,
+  `zero_rtt_reqresp` and `idle_footprint` stay single-path.
+- **Phase 4: done** for all four libraries on loopback, not only picoquic.
+- **Phase 5: next.** Not started.
+- **Phase 6:** step 18 has multipath upload; failover and the scheduler
+  comparison are open. Steps 19 and 20 are done.
+- **Phase 7:** step 21 is partly done (the multipath paragraphs in
+  `docs/methodology.md`); step 22 is open.
 
 ## Goal
 
@@ -211,8 +227,3 @@ confirmed:
 21. Write the multipath section of `docs/methodology.md`: what is measured,
     baselines, path profiles.
 22. Run the matrix and publish the results page.
-
-## Suggested first message on the new machine
-
-> Read `docs/multipath-fork-plan.md`, `AGENTS.md`, `README.md` and
-> `docs/methodology.md`, check the repository state, then start Phase 0.
