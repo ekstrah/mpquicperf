@@ -57,6 +57,7 @@ private:
   bool genericDurationOpening = false;
   bool genericDurationDoneSent = false;
   uint64_t genericDurationControlStreamId = std::numeric_limits<uint64_t>::max();
+  bool datagramClientStarted = false; // the workload starts with the measured window
   uint64_t datagramClientSent = 0;
   uint64_t datagramClientReceived = 0;
   uint64_t datagramClientDrainDeadlineUs = 0;
@@ -464,6 +465,7 @@ private:
     if constexpr (mode & Mode::client)
     {
       if (benchmarkScenario != BenchmarkScenario::datagram ||
+          !datagramClientStarted ||
           conn == nullptr ||
           !connected ||
           closed)
@@ -2619,6 +2621,7 @@ public:
         datagramDoneSignalSent = false;
         datagramDoneStreamWritten = false;
         datagramClientSeen.assign(benchmarkDatagramSeenBytes(), 0);
+        datagramClientStarted = true;
         const bool durationDatagram = datagramDurationModeActive();
         uint64_t durationStartUs = 0;
         if (streamId == std::numeric_limits<uint64_t>::max())
