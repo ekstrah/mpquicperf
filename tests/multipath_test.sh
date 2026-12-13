@@ -3,7 +3,8 @@
 # A 16 MiB loopback download with QUICPERF_PATHS paths (default 2) on
 # QUICPERF_CLIENT_THREADS threads (default 1) negotiates multipath, receives
 # data on every client socket of every thread and reports a multipath status,
-# also on its result line, on the syscall and io_uring backends. The library's scheduler
+# also on its result line, on the syscall and io_uring backends. The threads'
+# measured windows start within 1 ms of each other. The library's scheduler
 # decides how much each path carries, so any status passes. A 1-byte
 # download then checks that the setup of the extra paths ends before the
 # measured window: the window holds no padded (1200-byte) path validation
@@ -45,7 +46,7 @@ for backend in syscall iouring; do
   if [ "$status" -eq 0 ] &&
     grep -qE "^quicperf_multipath .* paths=$QUICPERF_PATHS path_settle_us=30000 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) " "$log" &&
     every_path_received "$log" &&
-    grep -qE "^quicperf_result .* paths=$QUICPERF_PATHS path_settle_us=30000 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ " "$log"; then
+    grep -qE "^quicperf_result .* paths=$QUICPERF_PATHS path_settle_us=30000 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ window_start_spread_us=[0-9]{1,3} " "$log"; then
     echo "$backend: $QUICPERF_PATHS paths on $QUICPERF_CLIENT_THREADS threads ok, $(grep -oE 'multipath_status=[a-z_]+' "$log" | tr '\n' ' ')"
   else
     echo "$backend: exit $status, '$(grep -E '^quicperf_multipath|negotiated|carried|validated' "$log" | head -1)'"

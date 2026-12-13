@@ -148,17 +148,18 @@ static const char *multipathUnsupportedReason(void)
 
 // The path fields of a client result line; minimumShare is the smallest path
 // share over all client threads.
-static std::string clientResultPathFields(double minimumShare)
+static std::string clientResultPathFields(double minimumShare, uint64_t windowStartSpreadUs)
 {
-  char fields[128];
+  char fields[160];
   if (benchmarkPathCount <= 1)
   {
     snprintf(fields, sizeof(fields), "paths=%u ", benchmarkPathCount);
   }
   else
   {
-    snprintf(fields, sizeof(fields), "paths=%u path_settle_us=%" PRIu64 " multipath_status=%s minimum_path_share=%.6f ",
-             benchmarkPathCount, benchmarkPathSettleUs, multipathStatus(minimumShare), minimumShare);
+    snprintf(fields, sizeof(fields),
+             "paths=%u path_settle_us=%" PRIu64 " multipath_status=%s minimum_path_share=%.6f window_start_spread_us=%" PRIu64 " ",
+             benchmarkPathCount, benchmarkPathSettleUs, multipathStatus(minimumShare), minimumShare, windowStartSpreadUs);
   }
   return fields;
 }
@@ -974,6 +975,7 @@ int main(int argc, char *argv[])
     std::vector<std::jthread> threads;
     std::vector<double> seconds(nThreads, 0.0);
     std::vector<double> minimumPathShares(nThreads, 0.0);
+    std::vector<uint64_t> windowStartsUs(nThreads, 0);
     std::vector<uint64_t> completedUnits(nThreads, 0);
     std::vector<std::string> resumptionProofLabels(nThreads);
     std::atomic<uint16_t> guardWaiters = 0;
@@ -981,6 +983,8 @@ int main(int argc, char *argv[])
     std::atomic<uint16_t> clientsReady = 0;
     std::atomic<bool> harnessReadyVerified = false;
     std::atomic<uint64_t> harnessStartAtUs = 0;
+    std::atomic<uint16_t> clientsSettled = 0;
+    std::atomic<uint64_t> windowStartAtUs = 0;
 
     auto releaseClientHarness = [&](uint16_t threadIndex, const std::function<void(void)>& pump = nullptr) {
       auto wait = [&] {
@@ -1016,6 +1020,25 @@ int main(int argc, char *argv[])
       while (steadyNowUs() < startAt)
       {
         wait();
+      }
+    };
+
+    // Multipath: the threads settle their paths for different times, so they
+    // meet again to start their measured windows together. The last one sets
+    // the start; a pump may block for 1 ms, so the final wait does not pump.
+    auto alignWindowStarts = [&](const std::function<void(void)>& pump) {
+      if (clientsSettled.fetch_add(1, std::memory_order_acq_rel) + 1 == nThreads)
+      {
+        windowStartAtUs.store(steadyNowUs() + 3'000, std::memory_order_release);
+      }
+      uint64_t startAt = 0;
+      while ((startAt = windowStartAtUs.load(std::memory_order_acquire)) == 0 || steadyNowUs() + 1'500 < startAt)
+      {
+        pump();
+      }
+      while (steadyNowUs() < startAt)
+      {
+        std::this_thread::yield();
       }
     };
 
@@ -1298,6 +1321,10 @@ int main(int argc, char *argv[])
           fprintf(stderr, "%s: the paths are still busy 2 s after they opened\n", benchmarkLibrary());
           abort();
         }
+        if (nThreads > 1)
+        {
+          alignWindowStarts([&] { client->pumpBriefly(); });
+        }
         if (harnessOpensStream)
         {
           client->openStream();
@@ -1340,6 +1367,7 @@ int main(int argc, char *argv[])
       }
       client->windowEndCounters.clear();
       auto start = std::chrono::steady_clock::now();
+      windowStartsUs[threadIndex] = std::chrono::duration_cast<std::chrono::microseconds>(start.time_since_epoch()).count();
       client->startPerfTest(bytesForTest);
       auto end = std::chrono::steady_clock::now();
       const bool durationWindow = benchmarkDurationModeActive();
@@ -1471,7 +1499,8 @@ int main(int argc, char *argv[])
       maxSeconds = std::max(maxSeconds, seconds[threadIndex]);
       minimumPathShare = std::min(minimumPathShare, minimumPathShares[threadIndex]);
     }
-    const std::string clientPathFields = clientResultPathFields(minimumPathShare);
+    const auto [earliestStart, latestStart] = std::minmax_element(windowStartsUs.begin(), windowStartsUs.end());
+    const std::string clientPathFields = clientResultPathFields(minimumPathShare, *latestStart - *earliestStart);
     verifyThreadCount(argv[1], "complete", 1);
 
     if (benchmarkIsConnect())

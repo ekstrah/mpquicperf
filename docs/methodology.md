@@ -130,7 +130,12 @@ path round trips from setup traffic can choose its paths by it. On loopback
 TQUIC's client sends on path 1 and its server on path 0 after the 30 ms gap,
 while after a 5 ms gap both send almost only on path 1. With several threads
 the time from path setup to the window also includes the wait for the other
-threads, so a gap below 25 ms can give TQUIC the 30 ms behavior.
+threads, so a gap below 25 ms can give TQUIC the 30 ms behavior. Threads settle
+for different times, so they wait for each other once more and start their
+measured windows together, keeping their connections running while they wait:
+the multi-thread result divides by the longest window and assumes the windows
+overlap. A multipath result line gives the largest difference between the
+threads' window starts as `window_start_spread_us`.
 The baseline of a
 multipath row is the same scenario with one path. The shared I/O layer counts
 the packets and bytes of each client socket during the measured window (the

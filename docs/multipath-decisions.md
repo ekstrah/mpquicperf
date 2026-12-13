@@ -34,8 +34,16 @@ instead of deleting it.
   every multipath line because TQUIC's path split depends on it
   (2026-12-12, `16bb58c`, `1c0c26d`).
 - **Several client threads settle after the start barrier** and keep their
-  connection running while they wait there (`88380a2`). Whether all threads
-  should start their windows at the same instant is open (below).
+  connection running while they wait there (`88380a2`).
+- **Their measured windows start together.** A second barrier after the settle
+  aligns the window starts, because a multi-thread result divides the total by
+  the longest window and assumes the windows overlap. Without it, TQUIC's and
+  XQUIC's starts spread 6 to 10 ms on loopback, 2.5 to 7% of their windows,
+  and longer settles on shaped paths would spread them more. Result lines
+  report the spread as `window_start_spread_us` (2026-12-13).
+- **TQUIC's connections get unequal shares.** With 4 threads on 2 paths, its
+  connections took 138 to 239 ms for the same download in one run. This is a
+  result to show, not an adapter fault (2026-12-13).
 - **`connect` and `resumed_connect` run with one client thread only.** They time
   the handshake only; more threads are reported unsupported until a shared
   window exists (2026-12-12, `75c0617`, `ec4b904`).
@@ -96,7 +104,5 @@ instead of deleting it.
 
 - **When to push.** Before Phase 5, after this batch's review and a decision
   on squashing the local commits, or after Phase 5.
-- **Thread start alignment.** Whether all client threads start their measured
-  windows at the same instant.
 - **Per-path RTT** moves to Phase 5, where shaped paths have round trips the
   settle gap must cover.
