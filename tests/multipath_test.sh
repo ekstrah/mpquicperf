@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Usage: multipath_test.sh <perf binary that supports multipath>
-# A 16 MiB loopback download with QUICPERF_PATHS=2 negotiates multipath, receives
-# data on both client sockets and reports a multipath status, also on its
-# result line, on the syscall and io_uring backends. The library's scheduler
+# A 16 MiB loopback download with QUICPERF_PATHS paths (default 2) on
+# QUICPERF_CLIENT_THREADS threads (default 1) negotiates multipath, receives
+# data on every client socket of every thread and reports a multipath status,
+# also on its result line, on the syscall and io_uring backends. The library's scheduler
 # decides how much each path carries, so any status passes. A 1-byte
 # download then checks that the setup of the extra paths ends before the
 # measured window: the window holds no padded (1200-byte) path validation
@@ -13,7 +14,20 @@ unset QUICPERF_MULTIPATH_SETTLE_MS QUICPERF_PATH_RTT_US
 bin=$1
 port=$((20000 + RANDOM % 20000))
 fail=0
-export QUICPERF_PATHS=2 QUICPERF_TEST_BYTES=16777216
+export QUICPERF_PATHS=${QUICPERF_PATHS:-2} QUICPERF_CLIENT_THREADS=${QUICPERF_CLIENT_THREADS:-1} QUICPERF_TEST_BYTES=16777216
+export QUICPERF_SERVER_CONNECTIONS=$QUICPERF_CLIENT_THREADS
+
+# One quicperf_multipath line per thread, each with every path receiving data.
+every_path_received() {
+  awk -v paths="$QUICPERF_PATHS" -v threads="$QUICPERF_CLIENT_THREADS" '
+    /^quicperf_multipath / {
+      lines++; seen = 0
+      for (i = 1; i <= NF; i++)
+        if ($i ~ /^path[0-9]+_bytes_received=/) { seen++; split($i, kv, "="); if (kv[2] + 0 == 0) bad = 1 }
+      if (seen != paths) bad = 1
+    }
+    END { exit !(lines == threads && !bad) }' "$1"
+}
 
 for backend in syscall iouring; do
   log=$(mktemp)
@@ -26,12 +40,13 @@ for backend in syscall iouring; do
   kill "$server" 2> /dev/null
   wait "$server" 2> /dev/null
   # The client aborts unless multipath was negotiated and every path exchanged
-  # packets before the window. A 16 MiB download reaches the client on both
-  # paths; a library may send all its ACKs on path 0.
+  # packets before the window. A 16 MiB download reaches the client on every
+  # path; a library may send all its ACKs on path 0.
   if [ "$status" -eq 0 ] &&
-    grep -qE '^quicperf_multipath .* paths=2 path_settle_us=30000 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) .*path0_bytes_received=[1-9].*path1_bytes_received=[1-9]' "$log" &&
-    grep -qE '^quicperf_result .* paths=2 path_settle_us=30000 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ ' "$log"; then
-    echo "$backend: two paths ok, $(grep -oE 'multipath_status=[a-z_]+' "$log")"
+    grep -qE "^quicperf_multipath .* paths=$QUICPERF_PATHS path_settle_us=30000 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) " "$log" &&
+    every_path_received "$log" &&
+    grep -qE "^quicperf_result .* paths=$QUICPERF_PATHS path_settle_us=30000 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ " "$log"; then
+    echo "$backend: $QUICPERF_PATHS paths on $QUICPERF_CLIENT_THREADS threads ok, $(grep -oE 'multipath_status=[a-z_]+' "$log" | tr '\n' ' ')"
   else
     echo "$backend: exit $status, '$(grep -E '^quicperf_multipath|negotiated|carried|validated' "$log" | head -1)'"
     fail=1
@@ -46,9 +61,17 @@ for backend in syscall iouring; do
   status=$?
   kill "$server" 2> /dev/null
   wait "$server" 2> /dev/null
-  line=$(grep -m1 '^quicperf_multipath ' "$log")
-  sent=$(grep -oE 'path[0-9]+_bytes_sent=[0-9]+' <<< "$line" | awk -F= '{ total += $2 } END { if (NR) print total }')
-  received=$(grep -oE 'path[0-9]+_bytes_received=[0-9]+' <<< "$line" | awk -F= '{ total += $2 } END { if (NR) print total }')
+  # The largest window of all threads.
+  largest() {
+    awk -v field="$1" '/^quicperf_multipath / {
+        total = 0
+        for (i = 1; i <= NF; i++) if ($i ~ "^path[0-9]+_bytes_" field "=") { split($i, kv, "="); total += kv[2] }
+        if (total > most) most = total; lines++
+      }
+      END { if (lines) print most + 0 }' "$log"
+  }
+  sent=$(largest sent)
+  received=$(largest received)
   if [ "$status" -eq 0 ] && [ -n "$sent" ] && [ "$sent" -lt 1200 ] && [ -n "$received" ] && [ "$received" -lt 1200 ]; then
     echo "$backend: 1 byte, window sent $sent and received $received bytes"
   else
