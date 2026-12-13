@@ -1017,6 +1017,7 @@ for meta in sorted(meta_by_client_log.values(), key=lambda row: int(row.get("run
             server_connections=int(meta.get("server_connections", "0") or "0"),
             metric=scenario_metric_name(scenario),
             value=None,
+            paths=int(os.environ.get("QUICPERF_PATHS", "1") or "1"),
             phase=meta.get("phase", phase) or phase,
             status=status,
             reason=meta.get("reason", "") or status,

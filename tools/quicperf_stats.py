@@ -51,6 +51,10 @@ SAMPLE_FIELDS = [
     "udp_send_syscalls",
     "udp_recv_polls",
     "datagrams_per_udp_packet",
+    "paths",
+    "path_settle_us",
+    "multipath_status",
+    "minimum_path_share",
 ]
 
 
@@ -130,6 +134,11 @@ class Sample:
     udp_recv_polls: int = 0
     datagrams_per_udp_packet: float = 0.0
     adapter_features: str = ""
+    # Multipath: the settle gap, status and share are absent on single-path rows.
+    paths: int = 1
+    path_settle_us: int | None = None
+    multipath_status: str = ""
+    minimum_path_share: float | None = None
 
     @property
     def row_key(self) -> RowKey:
@@ -403,6 +412,10 @@ def load_samples(path: Path | str) -> list[Sample]:
                     udp_send_syscalls=_safe_int(row.get("udp_send_syscalls")),
                     udp_recv_polls=_safe_int(row.get("udp_recv_polls")),
                     datagrams_per_udp_packet=_safe_float(row.get("datagrams_per_udp_packet")),
+                    paths=_safe_int(row.get("paths"), 1) or 1,
+                    path_settle_us=_safe_int(row["path_settle_us"]) if row.get("path_settle_us") else None,
+                    multipath_status=row.get("multipath_status", "") or "",
+                    minimum_path_share=_safe_float(row["minimum_path_share"]) if row.get("minimum_path_share") else None,
                 )
             )
     return samples
@@ -459,6 +472,10 @@ def sample_to_row(sample: Sample) -> dict[str, str]:
         "udp_send_syscalls": str(sample.udp_send_syscalls),
         "udp_recv_polls": str(sample.udp_recv_polls),
         "datagrams_per_udp_packet": f"{sample.datagrams_per_udp_packet:.9f}",
+        "paths": str(sample.paths),
+        "path_settle_us": str(sample.path_settle_us) if sample.path_settle_us is not None else "",
+        "multipath_status": sample.multipath_status,
+        "minimum_path_share": f"{sample.minimum_path_share:.6f}" if sample.minimum_path_share is not None else "",
     }
 
 
@@ -467,6 +484,11 @@ def group_samples(samples: list[Sample]) -> dict[RowKey, list[Sample]]:
     for sample in samples:
         if sample.metric:
             groups[sample.row_key].append(sample)
+    # The row key leaves out the path setting: one run measures one setting.
+    for key, items in groups.items():
+        settings = {(sample.paths, sample.path_settle_us) for sample in items if sample.status == "ok"}
+        if len(settings) > 1:
+            raise ValueError(f"{key} mixes path settings {sorted(settings, key=str)}")
     return dict(groups)
 
 
@@ -569,6 +591,10 @@ def parse_client_log_samples(
                 udp_send_syscalls=_safe_int(result_fields.get("udp_send_syscalls")),
                 udp_recv_polls=_safe_int(result_fields.get("udp_recv_polls")),
                 datagrams_per_udp_packet=_safe_float(result_fields.get("datagrams_per_udp_packet")),
+                paths=_safe_int(result_fields.get("paths"), 1) or 1,
+                path_settle_us=_safe_int(result_fields["path_settle_us"]) if "path_settle_us" in result_fields else None,
+                multipath_status=result_fields.get("multipath_status", ""),
+                minimum_path_share=_safe_float(result_fields["minimum_path_share"]) if "minimum_path_share" in result_fields else None,
             )
         )
     return samples
