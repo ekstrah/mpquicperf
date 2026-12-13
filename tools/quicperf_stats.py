@@ -935,10 +935,11 @@ def saturation_decision(
         if samples:
             scenario = samples[0].scenario
             break
-    if scenario == "idle_footprint":
+    # These rows are measured with one client thread.
+    if scenario in {"idle_footprint", "connect", "resumed_connect"}:
         stats = group_stats.get(1)
         if not stats or stats.status != "converged" or stats.median <= 0.0:
-            return SaturationDecision(0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, "no_converged_rows", "not_ready", "idle_footprint_requires_converged_1c1s_row")
+            return SaturationDecision(0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, "no_converged_rows", "not_ready", f"{scenario}_requires_converged_1c1s_row")
         return SaturationDecision(
             selected_threads=1,
             best_threads=1,
@@ -952,7 +953,7 @@ def saturation_decision(
             plateau_sentinel_count=cfg.saturation_sentinels,
             edge_status="fixed",
             decision_status="converged",
-            reason="fixed_1c1s_idle_resource_row",
+            reason="fixed_1c1s_idle_resource_row" if scenario == "idle_footprint" else "fixed_1c1s_handshake_sum_row",
         )
 
     converged_threads = sorted(thread for thread, stats in group_stats.items() if stats.status == "converged" and stats.median > 0.0)

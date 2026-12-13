@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from quicperf_stats import Sample, StatsConfig, row_stats, saturation_decision  # noqa: E402
 
 
-def make_samples(threads: int, value: float) -> list[Sample]:
+def make_samples(threads: int, value: float, scenario: str = "download") -> list[Sample]:
     samples = []
     for index in range(20):
         block = index // 5
@@ -22,7 +22,7 @@ def make_samples(threads: int, value: float) -> list[Sample]:
                 sample_id=f"t{threads}-{index}",
                 binary="picoperf",
                 library="picoquic",
-                scenario="download",
+                scenario=scenario,
                 network="syscall",
                 path_profile="loopback",
                 client_threads=threads,
@@ -48,7 +48,7 @@ def make_samples(threads: int, value: float) -> list[Sample]:
     return samples
 
 
-def decision_for(values_by_thread: dict[int, float]):
+def decision_for(values_by_thread: dict[int, float], scenario: str = "download"):
     cfg = StatsConfig(
         min_blocks=4,
         min_samples=20,
@@ -57,7 +57,7 @@ def decision_for(values_by_thread: dict[int, float]):
         saturation_probability=0.95,
         saturation_sentinels=1,
     )
-    sample_map = {threads: make_samples(threads, value) for threads, value in values_by_thread.items()}
+    sample_map = {threads: make_samples(threads, value, scenario) for threads, value in values_by_thread.items()}
     stats_map = {threads: row_stats(samples, cfg) for threads, samples in sample_map.items()}
     return saturation_decision(stats_map, sample_map, cfg)
 
@@ -99,6 +99,14 @@ class QuicperfStatsSaturationTests(unittest.TestCase):
         self.assertEqual(decision.selected_threads, 2)
         self.assertEqual(decision.boundary_threads, 3)
         self.assertIn("incremental_improvement_0.38pct_le_1.00pct", decision.reason)
+
+    def test_handshake_rows_stop_at_one_client(self):
+        for scenario in ("connect", "resumed_connect"):
+            decision = decision_for({1: 300.0}, scenario)
+
+            self.assertEqual(decision.decision_status, "converged")
+            self.assertEqual(decision.selected_threads, 1)
+            self.assertEqual(decision.reason, "fixed_1c1s_handshake_sum_row")
 
     def test_improving_edge_requests_next_client_count(self):
         decision = decision_for({1: 100.0, 2: 130.0})
