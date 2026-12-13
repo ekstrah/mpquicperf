@@ -3412,7 +3412,7 @@ private:
       xqc_engine_main_logic(engine);
       drainIouringSends();
       continueBlockedSocketWrite();
-      int64_t timeoutUs = std::min<xqc_usec_t>(nextWakeUs, 100'000);
+      int64_t timeoutUs = this->settleWait(std::min<xqc_usec_t>(nextWakeUs, 100'000));
       if constexpr (mode & Mode::client)
       {
         if (durationTransferRunning && durationTransferDeadlineUs != 0)

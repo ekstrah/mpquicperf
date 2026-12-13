@@ -341,6 +341,9 @@ static inline uint64_t benchmarkTargetConnections = 0;
 // Network paths per connection. More than 1 asks for multipath: the client
 // binds one UDP socket per path and the adapter opens the extra paths.
 static inline uint32_t benchmarkPathCount = 1;
+// Multipath: how long no packet may cross a client socket before the measured
+// window starts, so that the setup of the extra paths ends first.
+static inline uint64_t benchmarkPathSettleUs = 30'000;
 // A multipath row counts as using all its paths when each path carried at
 // least this share of the bytes that the client sent and received on all its
 // paths; path validation alone is less. Below it the row is reported, flagged.

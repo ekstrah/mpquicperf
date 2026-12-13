@@ -137,8 +137,8 @@ static std::string clientResultPathFields(double minimumShare)
   }
   else
   {
-    snprintf(fields, sizeof(fields), "paths=%u multipath_status=%s minimum_path_share=%.6f ", benchmarkPathCount,
-             multipathStatus(minimumShare), minimumShare);
+    snprintf(fields, sizeof(fields), "paths=%u path_settle_us=%" PRIu64 " multipath_status=%s minimum_path_share=%.6f ",
+             benchmarkPathCount, benchmarkPathSettleUs, multipathStatus(minimumShare), minimumShare);
   }
   return fields;
 }
@@ -463,6 +463,15 @@ static void configureBenchmarkScenarioProfile(void)
     exit(2);
   }
   benchmarkPathCount = static_cast<uint32_t>(pathCount);
+  // The 30 ms default outlasts the usual 25 ms ACK delay; a shaped path also
+  // needs two of its round trips.
+  const uint64_t settleMs = envU64("QUICPERF_MULTIPATH_SETTLE_MS", 30);
+  if (settleMs > 1000)
+  {
+    fprintf(stderr, "QUICPERF_MULTIPATH_SETTLE_MS must be in [0, 1000]\n");
+    exit(2);
+  }
+  benchmarkPathSettleUs = std::max<uint64_t>(settleMs * 1000, 2 * benchmarkPathRttUs);
   benchmarkScenarioProfile = "default";
   benchmarkLossDropEveryPackets = 0;
   benchmarkLossWarmupPackets = envU64("QUICPERF_LOSS_WARMUP_PACKETS", 128);
@@ -1332,10 +1341,10 @@ int main(int argc, char *argv[])
           pathFields += fields;
         }
         minimumPathShares[threadIndex] = minimumShare;
-        printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u negotiated=1 multipath_status=%s "
-               "minimum_path_share=%.6f%s\n",
-               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, benchmarkPathCount, multipathStatus(minimumShare), minimumShare,
-               pathFields.c_str());
+        printf("quicperf_multipath library=%s scenario=%s role=client thread=%u paths=%u path_settle_us=%" PRIu64
+               " negotiated=1 multipath_status=%s minimum_path_share=%.6f%s\n",
+               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), threadIndex, benchmarkPathCount, benchmarkPathSettleUs,
+               multipathStatus(minimumShare), minimumShare, pathFields.c_str());
       }
       delete client;
 

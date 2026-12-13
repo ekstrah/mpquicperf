@@ -106,10 +106,14 @@ public:
     return {};
   }
   // Multipath: run the connection with pump() until no packet has crossed a
-  // client socket for 30 ms (longer than the usual 25 ms ACK delay) or two
-  // path round trips, whichever is longer, so that the setup of the extra
-  // paths ends before the measured window. Returns false if the sockets are
-  // still busy after 2 s.
+  // client socket for benchmarkPathSettleUs. Returns false if the sockets are
+  // still busy after 2 s more. While settling, pump() waits at most 1 ms, so
+  // the idle gap before the window is the setting, not a library timer.
+  bool settlingPaths = false;
+  int64_t settleWait(int64_t waitUs) const
+  {
+    return settlingPaths ? std::min<int64_t>(waitUs, 1000) : waitUs;
+  }
   template <typename Pump>
   bool settlePaths(Pump pump)
   {
@@ -122,9 +126,9 @@ public:
       }
       return total;
     };
-    const auto quiet = std::max<std::chrono::microseconds>(std::chrono::milliseconds(30),
-                                                           std::chrono::microseconds(2 * benchmarkPathRttUs));
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto quiet = std::chrono::microseconds(benchmarkPathSettleUs);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2) + quiet;
+    settlingPaths = true;
     auto quietSince = std::chrono::steady_clock::now();
     uint64_t seen = packets();
     bool settled = false;
@@ -139,6 +143,7 @@ public:
       }
       settled = std::chrono::steady_clock::now() - quietSince >= quiet;
     }
+    settlingPaths = false;
     return settled;
   }
   // Duration mode: the end of the measured window, before the adapter drains

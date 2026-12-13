@@ -2185,6 +2185,7 @@ private:
       {
         timeoutUs = std::min<uint64_t>(timeoutMs * 1000, 100'000);
       }
+      timeoutUs = this->settleWait(timeoutUs);
       if (sentDatagrams || flushedDatagrams)
       {
         timeoutUs = 0;

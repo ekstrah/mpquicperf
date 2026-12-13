@@ -26,8 +26,8 @@ for backend in syscall iouring; do
   # The client aborts unless multipath was negotiated and both paths carried
   # data during the measured window. A library may send all its ACKs on path 0.
   if [ "$status" -eq 0 ] &&
-    grep -qE '^quicperf_multipath .* paths=2 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) .*path1_bytes_received=[1-9]' "$log" &&
-    grep -qE '^quicperf_result .* paths=2 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ ' "$log"; then
+    grep -qE '^quicperf_multipath .* paths=2 path_settle_us=30000 negotiated=1 multipath_status=(all_paths_used|path_below_share|path_unused) .*path1_bytes_received=[1-9]' "$log" &&
+    grep -qE '^quicperf_result .* paths=2 path_settle_us=30000 multipath_status=(all_paths_used|path_below_share|path_unused) minimum_path_share=0\.[0-9]+ ' "$log"; then
     echo "$backend: two paths ok, $(grep -oE 'multipath_status=[a-z_]+' "$log")"
   else
     echo "$backend: exit $status, '$(grep -E '^quicperf_multipath|negotiated|carried|validated' "$log" | head -1)'"

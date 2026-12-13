@@ -1902,6 +1902,7 @@ private:
       {
         usTil = 300'000;
       }
+      usTil = this->settleWait(usTil);
       if constexpr (mode & Mode::client)
       {
         if (durationTransferRunning && durationTransferDeadlineUs != 0)
