@@ -244,6 +244,11 @@ if(BUILD_TESTING)
         ENVIRONMENT "QUICPERF_CLIENT_THREADS=2"
         PASS_REGULAR_EXPRESSION "status=unsupported reason=requires_one_client_thread")
     endforeach()
+    add_test(NAME multipath_not_wired_picoperf COMMAND picoperf client syscall loopback idle_footprint
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(multipath_not_wired_picoperf PROPERTIES TIMEOUT 10
+      ENVIRONMENT "QUICPERF_PATHS=2;QUICPERF_CLIENT_BASE_PORT=45000;QUICPERF_CLIENT_THREADS=4"
+      PASS_REGULAR_EXPRESSION "status=unsupported reason=multipath_not_wired_for_scenario")
     add_test(NAME multipath_zero_paths_picoperf COMMAND picoperf client syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(multipath_zero_paths_picoperf PROPERTIES TIMEOUT 10

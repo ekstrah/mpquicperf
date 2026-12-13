@@ -2972,11 +2972,6 @@ public:
     }
   }
 
-  bool supportsMultipath(void) const override
-  {
-    return true;
-  }
-
   bool multipathWasNegotiated(void) const override
   {
     uint64_t established = 0;

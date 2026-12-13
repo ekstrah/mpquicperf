@@ -2539,11 +2539,6 @@ public:
     }
   }
 
-  bool supportsMultipath(void) const override
-  {
-    return true;
-  }
-
   bool multipathWasNegotiated(void) const override
   {
     return multipathNegotiated;

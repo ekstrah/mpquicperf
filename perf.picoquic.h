@@ -2318,11 +2318,6 @@ public:
     }
   }
 
-  bool supportsMultipath(void) const override
-  {
-    return true;
-  }
-
   bool multipathWasNegotiated(void) const override
   {
     return cnx != nullptr && cnx->is_multipath_enabled;

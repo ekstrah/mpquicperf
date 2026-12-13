@@ -3851,11 +3851,6 @@ public:
     }
   }
 
-  bool supportsMultipath(void) const override
-  {
-    return true;
-  }
-
   bool multipathWasNegotiated(void) const override
   {
     return engine != nullptr && xqc_conn_get_stats(engine, &cid).enable_multipath != 0;

@@ -86,12 +86,8 @@ public:
     std::this_thread::sleep_for(std::chrono::milliseconds(holdMs));
   }
   virtual void postPerfTest() {}
-  // Multipath: with benchmarkPathCount > 1, connectToServer() of an adapter
-  // that supports it returns after the extra paths are open.
-  virtual bool supportsMultipath(void) const
-  {
-    return false;
-  }
+  // Multipath: with benchmarkPathCount > 1, connectToServer() of a QUIC
+  // adapter returns after the extra paths are open.
   virtual bool multipathWasNegotiated(void) const
   {
     return false;

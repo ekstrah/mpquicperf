@@ -126,16 +126,20 @@ static const char *multipathStatus(double minimumShare)
   return status;
 }
 
-// Why a multipath row cannot run, or nullptr. Multipath is wired for the
-// scenarios that run one connection per thread.
-static const char *multipathUnsupportedReason(bool supportsMultipath)
+// Why a multipath row cannot run, or nullptr. Every QUIC adapter in this
+// tree supports multipath, and multipath is wired for the scenarios that run
+// one connection per thread.
+static const char *multipathUnsupportedReason(void)
 {
   const char *reason = nullptr;
-  if (benchmarkPathCount > 1 && !supportsMultipath)
+#ifdef TCPPERF
+  if (benchmarkPathCount > 1)
   {
     reason = "requires_multipath_adapter";
   }
-  else if (benchmarkPathCount > 1 && (benchmarkIsResumptionScenario() || benchmarkIsConnect() || benchmarkIsIdleFootprint()))
+#endif
+  if (reason == nullptr && benchmarkPathCount > 1 &&
+      (benchmarkIsResumptionScenario() || benchmarkIsConnect() || benchmarkIsIdleFootprint()))
   {
     reason = "multipath_not_wired_for_scenario";
   }
@@ -821,6 +825,12 @@ int main(int argc, char *argv[])
            benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), benchmarkScenarioUnsupportedReason(benchmarkScenario));
     return 77;
   }
+  if (const char *reason = multipathUnsupportedReason(); reason != nullptr)
+  {
+    printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
+           benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
+    return 77;
+  }
   const int extraArgc = argc > 5 ? argc - 5 : 0;
   char **extraArgv = argc > 5 ? argv + 5 : argv + argc;
   const uint16_t serverPort = envPort("QUICPERF_SERVER_PORT", 4433);
@@ -871,13 +881,6 @@ int main(int argc, char *argv[])
       {
         printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=requires_duration_mode_adapter_api\n",
                benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario));
-        delete server;
-        std::exit(77);
-      }
-      if (const char *reason = multipathUnsupportedReason(server->supportsMultipath()); reason != nullptr)
-      {
-        printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
-               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
         delete server;
         std::exit(77);
       }
@@ -1066,13 +1069,6 @@ int main(int argc, char *argv[])
         std::exit(77);
       }
 
-      if (const char *reason = multipathUnsupportedReason(client->supportsMultipath()); reason != nullptr)
-      {
-        printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=%s\n",
-               benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario), reason);
-        delete client;
-        std::exit(77);
-      }
 
       if (benchmarkIsResumptionScenario())
       {
