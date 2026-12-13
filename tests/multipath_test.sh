@@ -7,7 +7,9 @@
 # download then checks that the setup of the extra paths ends before the
 # measured window: the window holds no padded (1200-byte) path validation
 # packet, so the client sends and receives less than 1200 bytes in it.
+# Last, QUICPERF_MULTIPATH_SETTLE_MS=0 must give a 0 settle gap.
 set -u
+unset QUICPERF_MULTIPATH_SETTLE_MS QUICPERF_PATH_RTT_US
 bin=$1
 port=$((20000 + RANDOM % 20000))
 fail=0
@@ -56,4 +58,21 @@ for backend in syscall iouring; do
   rm -f "$log"
   port=$((port + 8))
 done
+
+log=$(mktemp)
+export QUICPERF_SERVER_PORT=$port
+"$bin" server syscall loopback download > /dev/null 2>&1 &
+server=$!
+sleep 1
+QUICPERF_MULTIPATH_SETTLE_MS=0 timeout 30 "$bin" client syscall loopback download > "$log" 2>&1
+status=$?
+kill "$server" 2> /dev/null
+wait "$server" 2> /dev/null
+if [ "$status" -eq 0 ] && grep -qE '^quicperf_multipath .* path_settle_us=0 ' "$log"; then
+  echo "settle 0: ok"
+else
+  echo "settle 0: exit $status, '$(grep -oE 'path_settle_us=[0-9]+' "$log" | head -1)'"
+  fail=1
+fi
+rm -f "$log"
 exit $fail

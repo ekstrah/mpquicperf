@@ -6,6 +6,7 @@
 # Use it for a library whose client reads stream data as fast as it arrives;
 # data left unread in the receive window inside the window also counts.
 set -u
+unset QUICPERF_MULTIPATH_SETTLE_MS QUICPERF_PATH_RTT_US
 bin=$1
 port=$((20000 + RANDOM % 20000))
 fail=0

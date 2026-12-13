@@ -465,7 +465,9 @@ static void configureBenchmarkScenarioProfile(void)
   benchmarkPathCount = static_cast<uint32_t>(pathCount);
   // The 30 ms default outlasts the usual 25 ms ACK delay; a shaped path also
   // needs two of its round trips.
-  const uint64_t settleMs = envU64("QUICPERF_MULTIPATH_SETTLE_MS", 30);
+  // envU64() maps 0 to its fallback, and 0 is a valid gap here.
+  const char *settleText = getenv("QUICPERF_MULTIPATH_SETTLE_MS");
+  const uint64_t settleMs = settleText != nullptr && settleText[0] != '\0' ? envU64("QUICPERF_MULTIPATH_SETTLE_MS", 0) : 30;
   if (settleMs > 1000)
   {
     fprintf(stderr, "QUICPERF_MULTIPATH_SETTLE_MS must be in [0, 1000]\n");
