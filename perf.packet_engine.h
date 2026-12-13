@@ -670,13 +670,22 @@ private:
     return written;
   }
 
-  std::pair<size_t, bool> recvSome(uint64_t activeStream, uint8_t *data, size_t length)
+  std::pair<size_t, bool> recvStream(uint64_t activeConn, uint64_t activeStream, uint8_t *data, size_t length)
   {
     size_t read = 0;
     bool fin = false;
-    check(Abi::streamRecv(engine, connection, activeStream, data, length, &read, &fin, nowUs()));
-    flushPackets();
+    check(Abi::streamRecv(engine, activeConn, activeStream, data, length, &read, &fin, nowUs()));
+    // Packets wait until the stream has nothing left to read.
+    if (read == 0)
+    {
+      flushPackets();
+    }
     return {read, fin};
+  }
+
+  std::pair<size_t, bool> recvSome(uint64_t activeStream, uint8_t *data, size_t length)
+  {
+    return recvStream(connection, activeStream, data, length);
   }
 
   bool recvSomeAllowInvalidStream(uint64_t activeStream, uint8_t *data, size_t length, size_t& read, bool& fin)
@@ -693,26 +702,21 @@ private:
       }
       check(result);
     }
-    flushPackets();
+    if (read == 0)
+    {
+      flushPackets();
+    }
     return true;
   }
 
   std::pair<size_t, bool> recvSome(ServerConn& active, uint8_t *data, size_t length)
   {
-    size_t read = 0;
-    bool fin = false;
-    check(Abi::streamRecv(engine, active.conn, active.stream, data, length, &read, &fin, nowUs()));
-    flushPackets();
-    return {read, fin};
+    return recvStream(active.conn, active.stream, data, length);
   }
 
   std::pair<size_t, bool> recvSome(GenericServerStream& active, uint8_t *data, size_t length)
   {
-    size_t read = 0;
-    bool fin = false;
-    check(Abi::streamRecv(engine, active.conn, active.stream, data, length, &read, &fin, nowUs()));
-    flushPackets();
-    return {read, fin};
+    return recvStream(active.conn, active.stream, data, length);
   }
 
   bool sendDatagram(uint64_t activeConn, const uint8_t *data, size_t length)

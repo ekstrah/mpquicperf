@@ -1374,24 +1374,37 @@ macro_rules! proto_engine {
                         .connections
                         .get_mut(&ch)
                         .ok_or_else(|| format!("unknown connection {conn_id}"))?;
+                    // Fill `out` from as many received chunks as are ready. A
+                    // fin or error after some data is reported by the next call.
                     let result = match state.conn.recv_stream(sid).read(true) {
-                        Ok(mut chunks) => match chunks.next(out.len()) {
-                            Ok(Some(chunk)) => {
-                                let len = chunk.bytes.len();
-                                out[..len].copy_from_slice(&chunk.bytes);
-                                let _ = chunks.finalize();
-                                Ok((len, false))
+                        Ok(mut chunks) => {
+                            let mut len = 0;
+                            let mut result = Ok((0, false));
+                            while len < out.len() {
+                                match chunks.next(out.len() - len) {
+                                    Ok(Some(chunk)) => {
+                                        out[len..len + chunk.bytes.len()].copy_from_slice(&chunk.bytes);
+                                        len += chunk.bytes.len();
+                                        result = Ok((len, false));
+                                    }
+                                    Ok(None) => {
+                                        if len == 0 {
+                                            result = Ok((0, true));
+                                        }
+                                        break;
+                                    }
+                                    Err(proto::ReadError::Blocked) => break,
+                                    Err(error) => {
+                                        if len == 0 {
+                                            result = Err(format!("stream_recv: {error:?}"));
+                                        }
+                                        break;
+                                    }
+                                }
                             }
-                            Ok(None) => {
-                                let _ = chunks.finalize();
-                                Ok((0, true))
-                            }
-                            Err(proto::ReadError::Blocked) => {
-                                let _ = chunks.finalize();
-                                Ok((0, false))
-                            }
-                            Err(error) => Err(format!("stream_recv: {error:?}")),
-                        },
+                            let _ = chunks.finalize();
+                            result
+                        }
                         Err(proto::ReadableError::ClosedStream) => Ok((0, true)),
                         Err(error) => Err(format!("stream_recv: {error:?}")),
                     }?;
