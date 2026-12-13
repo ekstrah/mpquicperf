@@ -2316,11 +2316,6 @@ public:
       }
       advance(1);
     }
-    if (!this->settlePaths([&] { advance(1); }))
-    {
-      fprintf(stderr, "picoquic: the paths are still busy 2 s after they opened\n");
-      abort();
-    }
   }
 
   // The client socket that is bound to the local address picoquic chose.
@@ -2345,6 +2340,11 @@ public:
   bool multipathWasNegotiated(void) const override
   {
     return cnx != nullptr && cnx->is_multipath_enabled;
+  }
+
+  void settlePump(void) override
+  {
+    advance(1);
   }
 
   uint16_t pathCount(void) const override

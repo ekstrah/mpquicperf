@@ -2970,11 +2970,6 @@ public:
         abort();
       }
     }
-    if (!this->settlePaths([&] { pumpOnce(1000); }))
-    {
-      fprintf(stderr, "%s: the paths are still busy 2 s after they opened\n", Abi::label);
-      abort();
-    }
   }
 
   bool supportsMultipath(void) const override
@@ -2986,6 +2981,11 @@ public:
   {
     uint64_t established = 0;
     return connection != UINT64_MAX && Abi::extraPaths(engine, connection, &established, nowUs()) == 1;
+  }
+
+  void settlePump(void) override
+  {
+    pumpOnce(1000);
   }
 
   uint16_t pathCount(void) const override

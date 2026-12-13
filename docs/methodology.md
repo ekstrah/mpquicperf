@@ -117,14 +117,18 @@ to keep one process sample from becoming a lifecycle-churn stress test.
 
 `QUICPERF_PATHS=N` (N from 2 to 8, on both client and server) runs a scenario
 over multipath: the client binds one UDP socket per path, and the adapter opens
-the extra paths before the measured window, then runs the connection until no
+the extra paths before the measured window. Each client thread keeps its
+connection running while it waits for the other threads, then runs it until no
 packet has crossed a client socket for `QUICPERF_MULTIPATH_SETTLE_MS` (30 ms
 by default, longer than the usual 25 ms ACK delay) or two path round trips,
-whichever is longer, so that path setup ends before the window. Result lines
-give this idle gap as `path_settle_us`. It is a setting, not a neutral value:
-a scheduler that learns path round trips from setup traffic can choose its
-paths by it. On loopback TQUIC's client sends on path 1 and its server on path
-0 after the 30 ms gap, while after a 5 ms gap both send almost only on path 1.
+whichever is longer, so that path setup ends before the window; the harness
+opens its stream after that. Result lines give this idle gap as
+`path_settle_us`. It is a setting, not a neutral value: a scheduler that learns
+path round trips from setup traffic can choose its paths by it. On loopback
+TQUIC's client sends on path 1 and its server on path 0 after the 30 ms gap,
+while after a 5 ms gap both send almost only on path 1. With several threads
+the time from path setup to the window also includes the wait for the other
+threads, so a gap below 25 ms can give TQUIC the 30 ms behavior.
 The baseline of a
 multipath row is the same scenario with one path. The shared I/O layer counts
 the packets and bytes of each client socket during the measured window (the

@@ -105,17 +105,24 @@ public:
   {
     return {};
   }
-  // Multipath: run the connection with pump() until no packet has crossed a
-  // client socket for benchmarkPathSettleUs. Returns false if the sockets are
-  // still busy after 2 s more. While settling, pump() waits at most 1 ms, so
-  // the idle gap before the window is the setting, not a library timer.
+  // Multipath: run the connection with settlePump() until no packet has
+  // crossed a client socket for benchmarkPathSettleUs, just before the
+  // measured window. Returns false if the sockets are still busy after 2 s
+  // more. While settling, the pump waits at most 1 ms, so the idle gap before
+  // the window is the setting, not a library timer.
+  virtual void settlePump(void) {}
   bool settlingPaths = false;
   int64_t settleWait(int64_t waitUs) const
   {
     return settlingPaths ? std::min<int64_t>(waitUs, 1000) : waitUs;
   }
-  template <typename Pump>
-  bool settlePaths(Pump pump)
+  void pumpBriefly(void)
+  {
+    settlingPaths = true;
+    settlePump();
+    settlingPaths = false;
+  }
+  bool settlePaths(void)
   {
     auto packets = [&]() -> uint64_t {
       uint64_t total = 0;
@@ -128,13 +135,12 @@ public:
     };
     const auto quiet = std::chrono::microseconds(benchmarkPathSettleUs);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2) + quiet;
-    settlingPaths = true;
     auto quietSince = std::chrono::steady_clock::now();
     uint64_t seen = packets();
     bool settled = false;
     while (!settled && std::chrono::steady_clock::now() < deadline)
     {
-      pump();
+      pumpBriefly();
       const uint64_t now = packets();
       if (now != seen)
       {
@@ -143,7 +149,6 @@ public:
       }
       settled = std::chrono::steady_clock::now() - quietSince >= quiet;
     }
-    settlingPaths = false;
     return settled;
   }
   // Duration mode: the end of the measured window, before the adapter drains

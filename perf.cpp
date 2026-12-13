@@ -946,11 +946,21 @@ int main(int argc, char *argv[])
     std::atomic<bool> harnessReadyVerified = false;
     std::atomic<uint64_t> harnessStartAtUs = 0;
 
-    auto releaseClientHarness = [&](uint16_t threadIndex) {
+    auto releaseClientHarness = [&](uint16_t threadIndex, const std::function<void(void)>& pump = nullptr) {
+      auto wait = [&] {
+        if (pump)
+        {
+          pump();
+        }
+        else
+        {
+          std::this_thread::yield();
+        }
+      };
       clientsReady.fetch_add(1, std::memory_order_acq_rel);
       while (clientsReady.load(std::memory_order_acquire) != nThreads)
       {
-        std::this_thread::yield();
+        wait();
       }
       if (threadIndex == 0)
       {
@@ -963,13 +973,13 @@ int main(int argc, char *argv[])
       {
         while (!harnessReadyVerified.load(std::memory_order_acquire))
         {
-          std::this_thread::yield();
+          wait();
         }
       }
       const uint64_t startAt = harnessStartAtUs.load(std::memory_order_acquire);
       while (steadyNowUs() < startAt)
       {
-        std::this_thread::yield();
+        wait();
       }
     };
 
@@ -1260,11 +1270,32 @@ int main(int argc, char *argv[])
       }
 
       client->connectToServer((struct sockaddr *)server_in6);
-      if (!benchmarkScenarioOpensOwnStreams(benchmarkScenario))
+      const bool harnessOpensStream = !benchmarkScenarioOpensOwnStreams(benchmarkScenario);
+      if (benchmarkPathCount > 1)
       {
-        client->openStream();
+        // A multipath client keeps its connection running while it waits for
+        // the other threads, then settles its paths right before its window.
+        // The stream opens last: running the connection after it opens could
+        // start the transfer.
+        releaseClientHarness(threadIndex, [&] { client->pumpBriefly(); });
+        if (!client->settlePaths())
+        {
+          fprintf(stderr, "%s: the paths are still busy 2 s after they opened\n", benchmarkLibrary());
+          abort();
+        }
+        if (harnessOpensStream)
+        {
+          client->openStream();
+        }
       }
-      releaseClientHarness(threadIndex);
+      else
+      {
+        if (harnessOpensStream)
+        {
+          client->openStream();
+        }
+        releaseClientHarness(threadIndex);
+      }
 
       // The multipath gate counts the measured window only, not the
       // handshake or the validation of the extra paths.

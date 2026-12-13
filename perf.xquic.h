@@ -3849,11 +3849,6 @@ public:
       }
       advance(1);
     }
-    if (!this->settlePaths([&] { advance(1); }))
-    {
-      fprintf(stderr, "xquic: the paths are still busy 2 s after they opened\n");
-      abort();
-    }
   }
 
   bool supportsMultipath(void) const override
@@ -3864,6 +3859,11 @@ public:
   bool multipathWasNegotiated(void) const override
   {
     return engine != nullptr && xqc_conn_get_stats(engine, &cid).enable_multipath != 0;
+  }
+
+  void settlePump(void) override
+  {
+    advance(1);
   }
 
   uint16_t pathCount(void) const override
