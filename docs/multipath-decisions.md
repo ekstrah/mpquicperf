@@ -1,0 +1,102 @@
+# Multipath decisions
+
+Decisions the owner made while turning the fork into a multipath benchmark,
+with the reason and where each is implemented. `docs/methodology.md` stays the
+benchmark contract; this file records why it says what it says, and what is
+still open. Add an entry when a decision is made, and mark an entry replaced
+instead of deleting it.
+
+## Measurement
+
+- **The path count is a setting, not a scenario.** `QUICPERF_PATHS=N` (1 to 8)
+  runs any scenario on N paths; the baseline of a multipath row is the same
+  scenario with one path. The binaries and the runner reject other values
+  (`7b40a9a`, `708bdd4`).
+- **Only the measured window counts.** Per-path bytes exclude the handshake,
+  the path setup and the drain after the window (`db292a6`, `0cdb36a`,
+  `1f82ea0`).
+- **A row needs proof.** Multipath must be negotiated before the window
+  (`b914202`), every client socket must send and receive before it
+  (`3a36d15`), and the client waits until the library reports each extra path
+  validated, leaving out abandoned paths (`e2ffc2e`).
+- **TQUIC's path proof is weaker.** TQUIC's C interface does not report path
+  validation, so its client waits only until each path has received packets.
+  Patching TQUIC's interface was rejected: the methodology states the limit
+  instead (2026-12-13, `e2ffc2e`). XQUIC's interface keeps listing a closing
+  path until it has closed.
+- **A badly used path is flagged, not dropped.** A path under 1% of the window's
+  bytes gives `multipath_status=path_below_share`, a path with none
+  `path_unused`; such a row shows the library's scheduling and is never
+  presented as aggregation. Only missing negotiation, or no data on any path,
+  stops the run (2026-12-12, `0124c0a`, `1e5b42e`).
+- **The settle gap is a recorded setting.** The extra paths settle for 30 ms
+  (`QUICPERF_MULTIPATH_SETTLE_MS`) before the window; the value is printed on
+  every multipath line because TQUIC's path split depends on it
+  (2026-12-12, `16bb58c`, `1c0c26d`).
+- **Several client threads settle after the start barrier** and keep their
+  connection running while they wait there (`88380a2`). Whether all threads
+  should start their windows at the same instant is open (below).
+- **`connect` and `resumed_connect` run with one client thread only.** They time
+  the handshake only; more threads are reported unsupported until a shared
+  window exists (2026-12-12, `75c0617`, `ec4b904`).
+- **Multipath covers the scenarios with one connection per client thread.**
+  `connect`, `resumed_connect`, `zero_rtt_reqresp` and `idle_footprint` report
+  `multipath_not_wired_for_scenario`; `tcpperf` reports
+  `requires_multipath_adapter` (`7b40a9a`, `3680e81`).
+- **A packet's address must match a path.** A packet whose local or remote
+  address matches no path stops the run instead of going out on path 0
+  (2026-12-13, `a36cf62`).
+- **DATAGRAMs start with the measured window** on every adapter, so the settle
+  before the window stays quiet (2026-12-13, `f3420e6`).
+- **An XQUIC DATAGRAM server accepts a client close as the end of the run.**
+  After many DATAGRAMs the client's done signal can still sit in XQUIC's send
+  queue when the client closes; the server's counters are not published, so a
+  close is enough. A server acknowledgement in the protocol was the
+  alternative (2026-12-13, `9803e1b`).
+
+## Results and statistics
+
+- **One path setting per run.** `RowKey` leaves out the path count; samples,
+  appended sample files and combined sweeps that mix path settings are refused
+  (`82be772`, `94c7580`). Putting a single-path baseline and a multipath row in
+  one dataset waits for Phase 7.
+- **Documented gaps are not failures.** Unsupported rows with the documented
+  multipath reasons pass the audit, are listed after the result tables, and do
+  not make a run partial; any other unsupported row does (2026-12-13,
+  `01f1d0f`, `2b3cac2`, `7005bcf`).
+- **Variance is shown, not averaged away.** XQUIC's two-path download on
+  loopback is bimodal: most runs put 85 to 95% on one path, about a third
+  split evenly at a quarter of the throughput. Such rows must show their
+  spread (2026-12-13).
+- **noq's `reqresp` uses one path.** noq fills its lowest path until it is
+  congestion-blocked; small requests never block it, so the other paths stay
+  unused. This is noq's scheduling, reported as `path_unused` (2026-12-13).
+
+## Tests
+
+- **The window test allows unread data up to one connection window.** Bytes
+  that arrived in the window but wait behind a packet on the other path are
+  counted by the sockets, not by the application; XQUIC's even split leaves
+  up to 13 MB so. The test passes within 15% of the measured bytes or within
+  one connection window (2026-12-13, `77f574e`).
+- **Deferred tests.** A Rust test of noq's `stream_recv` with several chunks and
+  a FIN, and a regression test for the barrier pump in `88380a2` (two threads
+  wait too briefly to show it), wait in the backlog. The DATAGRAM test
+  (`f3420e6`) replaces a direct test of `ef30c57`, which loopback cannot show.
+
+## Repository
+
+- **Removed:** `tools/emit-row-stats.py`, a copy of the adaptive suite's
+  row-stats writer, and the picoquic congestion-controller suite, a
+  single-path experiment from the original project (2026-12-13, `e599636`).
+- **No GitHub workflow.** Checks run locally (2026-12-13).
+- **Review prompts stay untracked** in `docs/reviews/`.
+
+## Open
+
+- **When to push.** Before Phase 5, after this batch's review and a decision
+  on squashing the local commits, or after Phase 5.
+- **Thread start alignment.** Whether all client threads start their measured
+  windows at the same instant.
+- **Per-path RTT** moves to Phase 5, where shaped paths have round trips the
+  settle gap must cover.
