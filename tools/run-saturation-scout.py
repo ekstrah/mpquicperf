@@ -129,6 +129,8 @@ def main() -> int:
         loopback_duration_ms=args.loopback_duration_ms,
         impaired_duration_ms=args.impaired_duration_ms,
         congestion_profile=os.environ.get("QUICPERF_CONGESTION_PROFILE", ""),
+        paths=int(os.environ.get("QUICPERF_PATHS", "1") or "1"),
+        multipath_settle_ms=os.environ.get("QUICPERF_MULTIPATH_SETTLE_MS", ""),
     )
     fingerprint, file_records = benchmark_fingerprint(root, scope)
     if args.record_default_cache_from is not None:

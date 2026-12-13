@@ -337,6 +337,23 @@ class FixedDesignTests(unittest.TestCase):
         self.assertEqual(first_files[0]["path"], "perf.cpp")
         self.assertEqual(second_files[0]["path"], "perf.cpp")
 
+    def test_scout_cache_scope_separates_path_settings(self):
+        def scope(**multipath):
+            return scout_cache_scope(
+                binaries=["picoperf"],
+                scenarios=["download"],
+                networks=["syscall"],
+                path_profiles=["loopback"],
+                grid=[1],
+                samples=3,
+                loopback_duration_ms=1000,
+                impaired_duration_ms=2000,
+                **multipath,
+            )
+
+        self.assertNotEqual(scope(), scope(paths=2))
+        self.assertNotEqual(scope(paths=2), scope(paths=2, multipath_settle_ms="5"))
+
     def test_scout_cache_roundtrip_materializes_plan_and_metadata(self):
         scope = scout_cache_scope(
             binaries=["ngtcp2perf"],

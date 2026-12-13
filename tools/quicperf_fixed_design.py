@@ -210,6 +210,8 @@ def scout_cache_scope(
     loopback_duration_ms: int,
     impaired_duration_ms: int,
     congestion_profile: str = "",
+    paths: int = 1,
+    multipath_settle_ms: str = "",
 ) -> dict[str, object]:
     return {
         "binaries": list(binaries),
@@ -221,6 +223,8 @@ def scout_cache_scope(
         "loopback_duration_ms": int(loopback_duration_ms),
         "impaired_duration_ms": int(impaired_duration_ms),
         "congestion_profile": congestion_profile,
+        "paths": int(paths),
+        "multipath_settle_ms": multipath_settle_ms,
     }
 
 def _fingerprint_files(root: Path) -> list[Path]:
