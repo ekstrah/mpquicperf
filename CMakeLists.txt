@@ -219,8 +219,7 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   # The multipath gate counts the duration window, not the drain after it.
-  # xquicperf does not yet report multipath in duration mode.
-  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf tquicperf)
+  foreach(QUICPERF_MULTIPATH_TARGET IN ITEMS picoperf noqperf xquicperf tquicperf)
     if(TARGET ${QUICPERF_MULTIPATH_TARGET})
       add_test(NAME multipath_window_${QUICPERF_MULTIPATH_TARGET}
         COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/multipath_window_test.sh $<TARGET_FILE:${QUICPERF_MULTIPATH_TARGET}>

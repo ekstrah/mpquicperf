@@ -1302,6 +1302,11 @@ int main(int argc, char *argv[])
       std::vector<NetworkPathCounters> windowCounters;
       if (benchmarkPathCount > 1)
       {
+        if (!client->multipathWasNegotiated())
+        {
+          fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
+          abort();
+        }
         if (client->pathCount() != benchmarkPathCount)
         {
           fprintf(stderr, "%s: %u client paths, expected %u\n", benchmarkLibrary(), client->pathCount(), benchmarkPathCount);
@@ -1345,16 +1350,11 @@ int main(int argc, char *argv[])
                                      : ((double)unitsForTest) / time;
       if (benchmarkPathCount > 1)
       {
-        // A multipath row needs multipath negotiated and data during the
-        // measured window, counted by the UDP sockets, not the library. A
-        // path that carried no data or less than the minimum share flags the
-        // row instead of stopping it, so that the library's scheduling stays
-        // visible; every path was validated before the window.
-        if (!client->multipathWasNegotiated())
-        {
-          fprintf(stderr, "%s: multipath was not negotiated\n", benchmarkLibrary());
-          abort();
-        }
+        // A multipath row needs data during the measured window, counted by
+        // the UDP sockets, not the library. A path that carried no data or
+        // less than the minimum share flags the row instead of stopping it,
+        // so that the library's scheduling stays visible; negotiation and
+        // every path were checked before the window.
         uint64_t totalBytes = 0;
         for (const NetworkPathCounters& counters : windowCounters)
         {
