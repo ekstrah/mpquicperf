@@ -246,10 +246,54 @@ static int testSendErrorAborts(const char *label)
   return ret;
 }
 
+// A library's local address names its path, on path 0 too; an unset address
+// is path 0, and an address of no client socket stops the run.
+static int testPathForLocalAddress(void)
+{
+  int ret = 0;
+  NetworkHub<Mode::client | Mode::syscall> client(std::vector<NetworkPathEndpoint>{{localAddress, 0}, {localAddress, 0}});
+  struct sockaddr_in6 unset = {};
+  for (uint16_t path = 0; path < 2; ++path)
+  {
+    if (client.pathForLocalAddress(client.socket(path).address()) != path)
+    {
+      fprintf(stderr, "path %u: its socket address names another path\n", path);
+      ret = -1;
+    }
+  }
+  if (client.pathForLocalAddress(reinterpret_cast<struct sockaddr *>(&unset)) != 0)
+  {
+    fprintf(stderr, "an unset local address is not path 0\n");
+    ret = -1;
+  }
+  pid_t child = fork();
+  if (child == 0)
+  {
+    prctl(PR_SET_DUMPABLE, 0); // the abort is expected: no core dump
+    struct sockaddr_in6 other = *client.socket(1).address<struct sockaddr_in6>();
+    other.sin6_port = htons(static_cast<uint16_t>(ntohs(other.sin6_port) ^ 1));
+    client.pathForLocalAddress(reinterpret_cast<struct sockaddr *>(&other));
+    _exit(0); // reached only if the unknown address was accepted
+  }
+  int status = 0;
+  waitpid(child, &status, 0);
+  if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+  {
+    fprintf(stderr, "an address of no client socket: run continued (exit status %d)\n", status);
+    ret = -1;
+  }
+  fprintf(stderr, "path for local address: %s\n", ret == 0 ? "ok" : "FAILED");
+  return ret;
+}
+
 int main(void)
 {
   int ret = testSendErrorAborts<Mode::client | Mode::syscall>("syscall");
   if (testSendErrorAborts<Mode::client | Mode::iouring>("iouring") != 0)
+  {
+    ret = -1;
+  }
+  if (testPathForLocalAddress() != 0)
   {
     ret = -1;
   }
