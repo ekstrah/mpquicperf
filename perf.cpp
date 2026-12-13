@@ -1291,10 +1291,15 @@ int main(int argc, char *argv[])
       auto start = std::chrono::steady_clock::now();
       client->startPerfTest(bytesForTest);
       auto end = std::chrono::steady_clock::now();
+      const bool durationWindow = benchmarkDurationModeActive();
+      if (durationWindow && client->windowEndCounters.size() != windowCounters.size())
+      {
+        fprintf(stderr, "%s: the duration run did not record the end of its multipath window\n", benchmarkLibrary());
+        abort();
+      }
       for (uint16_t path = 0; path < windowCounters.size(); ++path)
       {
-        const NetworkPathCounters atEnd =
-            client->windowEndCounters.empty() ? client->countersForPath(path) : client->windowEndCounters[path];
+        const NetworkPathCounters atEnd = durationWindow ? client->windowEndCounters[path] : client->countersForPath(path);
         windowCounters[path] = {atEnd.packetsSent - windowCounters[path].packetsSent, atEnd.bytesSent - windowCounters[path].bytesSent,
                                 atEnd.packetsReceived - windowCounters[path].packetsReceived,
                                 atEnd.bytesReceived - windowCounters[path].bytesReceived};

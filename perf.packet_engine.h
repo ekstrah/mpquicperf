@@ -2293,8 +2293,6 @@ private:
         pumpOnce(std::min<uint64_t>(1000, deadlineUs - currentUs));
       }
     }
-    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
-
     uint64_t doneStream = openClientBidiStream();
     uint8_t done = 0;
     size_t doneWritten = 0;
@@ -2337,6 +2335,8 @@ private:
       }
     }
 
+    // The delivered datagrams include the echo drain, so the window does too.
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
     benchmarkRecordDatagramClientCounters(sent, received);
     recordDurationResult(received, startUs, measuredEndUs);
   }
