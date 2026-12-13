@@ -1323,6 +1323,8 @@ def publication_row_status(
 def publication_result_status(decision: SaturationDecision, incomplete: list[str], selected_combined: RowStats | None) -> str:
     if decision.decision_status == "failed" or any(":failed:" in item for item in incomplete):
         return "failed"
+    if decision.decision_status == "unsupported":
+        return "unsupported"
     if decision.decision_status == "converged" and not incomplete and selected_combined is not None:
         return "converged"
     return "not_ready"

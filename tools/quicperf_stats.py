@@ -71,6 +71,16 @@ RESULT_RE = re.compile(
 
 LOWER_IS_BETTER_METRICS = {"server_rss_delta_bytes_per_connection"}
 
+# Multipath runs only the scenarios with one connection per client thread,
+# and tcpperf has no multipath (docs/methodology.md).
+MULTIPATH_NOT_WIRED_SCENARIOS = {"connect", "resumed_connect", "zero_rtt_reqresp", "idle_footprint"}
+
+
+def documented_multipath_unsupported(binary: str, scenario: str, reason: str) -> bool:
+    return (reason == "requires_multipath_adapter" and binary == "tcpperf") or (
+        reason == "multipath_not_wired_for_scenario" and scenario in MULTIPATH_NOT_WIRED_SCENARIOS
+    )
+
 
 def metric_higher_is_better(metric: str) -> bool:
     return metric not in LOWER_IS_BETTER_METRICS

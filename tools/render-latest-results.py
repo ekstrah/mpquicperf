@@ -6,7 +6,7 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-from quicperf_stats import group_samples, load_samples
+from quicperf_stats import documented_multipath_unsupported, group_samples, load_samples
 
 
 LIBRARY_NAMES = {
@@ -206,6 +206,9 @@ def load_rows(
             continue
         if scenario == "idle_footprint" and metric == "idle_connections":
             continue
+        # Unsupported rows have no measurement; render_markdown lists them.
+        if publication.get("publication_status") == "unsupported":
+            continue
         selected_threads = publication.get("selected_threads", "").strip()
 
         stat = None
@@ -299,9 +302,14 @@ def render_markdown(
     publishable_rows = sum(1 for row in summary_rows if row.get("publication_status") in {"publishable", "converged"})
     inconclusive_rows = sum(1 for row in summary_rows if row.get("publication_status") in {"inconclusive", "not_ready"})
     failed_rows = sum(1 for row in summary_rows if row.get("publication_status") == "failed")
-    unsupported_rows = sum(1 for row in summary_rows if row.get("publication_status") == "unsupported")
+    unsupported = [row for row in summary_rows if row.get("publication_status") == "unsupported"]
+    unsupported_rows = len(unsupported)
+    # The documented multipath gaps do not make a run partial.
+    undocumented_unsupported = [
+        row for row in unsupported if not documented_multipath_unsupported(row["binary"], row["scenario"], row.get("reason", ""))
+    ]
     complete_rows = sum(1 for row in summary_rows if row.get("measurement_status") in {"complete", "converged", ""})
-    run_status = "complete" if summary_rows and failed_rows == 0 and unsupported_rows == 0 else ("failed" if failed_rows else "partial")
+    run_status = "complete" if summary_rows and failed_rows == 0 and not undocumented_unsupported else ("failed" if failed_rows else "partial")
     artifact_sentence = (
         "Raw QUIC data and gate details are committed under "
         f"[`{artifact_dir}`]({artifact_dir}/)."
@@ -374,6 +382,16 @@ def render_markdown(
                     row.get("minimum_path_share", "-"),
                 )
             lines.append(line)
+        lines.append("")
+
+    if unsupported:
+        libraries_by_reason: dict[tuple[str, str], set[str]] = {}
+        for row in unsupported:
+            key = (BENCHMARK_NAMES.get(row["scenario"], row["scenario"]), row.get("reason", "") or "unsupported")
+            libraries_by_reason.setdefault(key, set()).add(LIBRARY_NAMES.get(row["binary"], row["binary"]))
+        lines.extend(["## Unsupported Rows", "", "These rows have no measurement in this run.", ""])
+        for (benchmark, reason), libraries in sorted(libraries_by_reason.items()):
+            lines.append(f"- {benchmark}: {', '.join(sorted(libraries))} (`{reason}`)")
         lines.append("")
 
     lines.extend(

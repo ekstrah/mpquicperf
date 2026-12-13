@@ -22,6 +22,12 @@ def load_adaptive_module():
 
 
 class RunAdaptivePublicationSuiteTests(unittest.TestCase):
+    def test_unsupported_group_is_published_as_unsupported(self):
+        module = load_adaptive_module()
+        decision = module.terminal_group_decision("unsupported", "multipath_not_wired_for_scenario")
+
+        self.assertEqual(module.publication_result_status(decision, [], None), "unsupported")
+
     def make_sample(self, module, target, index, *, phase="confirm", status="ok", value=1.0):
         return module.Sample(
             publication_id="test",
