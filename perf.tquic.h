@@ -1034,7 +1034,7 @@ private:
       packet->copyInAddress(static_cast<const struct sockaddr *>(pkts[sent].dst_addr));
       if (self->networkHub->pathCount() > 1 && pkts[sent].src_addr != nullptr)
       {
-        packet->path = self->pathForLocalAddress(*static_cast<const struct sockaddr_in6 *>(pkts[sent].src_addr));
+        packet->path = self->networkHub->pathForLocalAddress(static_cast<const struct sockaddr *>(pkts[sent].src_addr));
       }
       ++batch->count;
 
@@ -2490,19 +2490,6 @@ public:
       }
       openExtraPaths(address);
     }
-  }
-
-  // The client socket that is bound to the local address TQUIC chose.
-  uint16_t pathForLocalAddress(const struct sockaddr_in6& local)
-  {
-    for (uint16_t path = 1; path < networkHub->pathCount(); ++path)
-    {
-      if (networkHub->socket(path).template address<struct sockaddr_in6>()->sin6_port == local.sin6_port)
-      {
-        return path;
-      }
-    }
-    return 0;
   }
 
   // Multipath: add one path per extra client socket and wait until the client

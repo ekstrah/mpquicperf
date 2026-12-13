@@ -1862,7 +1862,7 @@ private:
           {
             if (multiplePaths)
             {
-              packet->path = pathForLocalAddress(localAddressOfPacket);
+              packet->path = networkHub->pathForLocalAddress(reinterpret_cast<const struct sockaddr *>(&localAddressOfPacket));
             }
             packet->msg_hdr.msg_iov[0].iov_len = send_length;
             packet->msg_hdr.msg_namelen = sizeof(struct sockaddr_in6);
@@ -2316,20 +2316,6 @@ public:
       }
       advance(1);
     }
-  }
-
-  // The client socket that is bound to the local address picoquic chose.
-  uint16_t pathForLocalAddress(const struct sockaddr_storage& local)
-  {
-    const in_port_t port = reinterpret_cast<const struct sockaddr_in6&>(local).sin6_port;
-    for (uint16_t path = 1; path < networkHub->pathCount(); ++path)
-    {
-      if (networkHub->socket(path).template address<struct sockaddr_in6>()->sin6_port == port)
-      {
-        return path;
-      }
-    }
-    return 0;
   }
 
   bool supportsMultipath(void) const override
