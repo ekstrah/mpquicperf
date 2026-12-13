@@ -2289,7 +2289,8 @@ public:
       int validated = 0;
       for (int i = 0; i < cnx->nb_paths; ++i)
       {
-        validated += cnx->path[i]->first_tuple->challenge_verified ? 1 : 0;
+        // Both sides' abandon demote the path.
+        validated += cnx->path[i]->first_tuple->challenge_verified && !cnx->path[i]->path_is_demoted ? 1 : 0;
       }
       return validated;
     };

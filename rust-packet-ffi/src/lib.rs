@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     ffi::{c_char, CStr, CString},
     net::{IpAddr, Ipv6Addr, SocketAddr},
     panic::{catch_unwind, AssertUnwindSafe},
@@ -689,7 +689,8 @@ macro_rules! proto_engine {
             struct ConnState {
                 conn: proto::Connection,
                 connected: bool,
-                extra_paths: u64,
+                // Validated extra paths that were not abandoned since.
+                extra_paths: BTreeSet<proto::PathId>,
                 accepted_streams: VecDeque<u64>,
             }
 
@@ -872,7 +873,7 @@ macro_rules! proto_engine {
                                 ConnState {
                                     conn,
                                     connected: false,
-                                    extra_paths: 0,
+                                    extra_paths: BTreeSet::new(),
                                     accepted_streams: VecDeque::new(),
                                 },
                             );
@@ -950,7 +951,11 @@ macro_rules! proto_engine {
                                     proto::Event::Path(proto::PathEvent::Established { id })
                                         if id != proto::PathId::ZERO =>
                                     {
-                                        state.extra_paths += 1;
+                                        state.extra_paths.insert(id);
+                                        had_progress = true;
+                                    }
+                                    proto::Event::Path(proto::PathEvent::Abandoned { id, .. }) => {
+                                        state.extra_paths.remove(&id);
                                         had_progress = true;
                                     }
                                     // A client never expects to lose its connection.
@@ -1057,7 +1062,7 @@ macro_rules! proto_engine {
                         ConnState {
                             conn,
                             connected: false,
-                            extra_paths: 0,
+                            extra_paths: BTreeSet::new(),
                             accepted_streams: VecDeque::new(),
                         },
                     );
@@ -1296,7 +1301,7 @@ macro_rules! proto_engine {
                     Ok(state
                         .conn
                         .is_multipath_negotiated()
-                        .then_some(state.extra_paths))
+                        .then_some(state.extra_paths.len() as u64))
                 }
 
                 fn zero_rtt_rejected(&mut self, conn_id: u64, now_us: u64) -> Result<bool, String> {
@@ -1808,7 +1813,8 @@ pub extern "C" fn qpf_connection_open_path(
 }
 
 /// 1: multipath was negotiated and `count` holds the number of paths
-/// established after the first one; 0: not negotiated; negative: error.
+/// validated after the first one and not abandoned since; 0: not negotiated;
+/// negative: error.
 #[no_mangle]
 pub extern "C" fn qpf_connection_extra_paths(
     engine: *mut qpf_engine_t,

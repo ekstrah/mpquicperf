@@ -139,7 +139,11 @@ after the window do not count; a duration `datagram` row counts its echo
 drain, as its delivered datagrams do), and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
 negotiated, every client socket sent and received packets before the window,
-and some path carried data in it. The line's `multipath_status` is
+and some path carried data in it. Before the window the client also waits until
+the library reports each extra path validated: picoquic and noq leave out a path
+abandoned since, while XQUIC's interface shows a closing path until it has
+closed. TQUIC's C interface does not report validation, so its client waits
+only until each path has received packets. The line's `multipath_status` is
 `all_paths_used` when each path carried at least 1% of the bytes that the
 client's sockets sent and received during the window, `path_below_share` when a
 path carried less, and `path_unused` when a path carried nothing:

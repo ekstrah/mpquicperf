@@ -56,7 +56,8 @@ int qpf_connection_zero_rtt_accepted(qpf_engine_t *engine, uint64_t conn_id, uin
 int qpf_connection_zero_rtt_rejected(qpf_engine_t *engine, uint64_t conn_id, uint64_t now_us);
 
 // Multipath. open_path: 1 opening, 0 not possible yet (call again). extra_paths: 1 if
-// multipath was negotiated, and *count is the number of paths established after the first.
+// multipath was negotiated, and *count is the number of paths validated after the first
+// and not abandoned since.
 int qpf_connection_open_path(qpf_engine_t *engine, uint64_t conn_id, const qpf_addr_t *remote, uint64_t now_us);
 int qpf_connection_extra_paths(qpf_engine_t *engine, uint64_t conn_id, uint64_t *count, uint64_t now_us);
 
