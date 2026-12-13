@@ -159,6 +159,8 @@ path scheduler.
 of each connection, summed over the connections. Client setup, the cleanup
 exchange and the terminal drain are outside the window, so the `seconds` and
 `wall_seconds` fields of these rows hold that sum and not the elapsed wall time.
+They run with one client thread: the sums of threads that run at the same time
+do not add up to a rate, so a run with more threads is reported as unsupported.
 Upstream quicperf times the whole connection lifecycle; its numbers for these
 rows are not comparable with this fork's.
 

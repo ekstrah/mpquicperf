@@ -237,6 +237,13 @@ if(BUILD_TESTING)
     endforeach()
   endif()
   if(TARGET picoperf)
+    foreach(QUICPERF_CONNECT_SCENARIO IN ITEMS connect resumed_connect)
+      add_test(NAME ${QUICPERF_CONNECT_SCENARIO}_one_thread_picoperf COMMAND picoperf client syscall loopback ${QUICPERF_CONNECT_SCENARIO}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(${QUICPERF_CONNECT_SCENARIO}_one_thread_picoperf PROPERTIES TIMEOUT 10
+        ENVIRONMENT "QUICPERF_CLIENT_THREADS=2"
+        PASS_REGULAR_EXPRESSION "status=unsupported reason=requires_one_client_thread")
+    endforeach()
     add_test(NAME multipath_zero_paths_picoperf COMMAND picoperf client syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(multipath_zero_paths_picoperf PROPERTIES TIMEOUT 10

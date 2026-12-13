@@ -953,6 +953,14 @@ int main(int argc, char *argv[])
       fprintf(stderr, "QUICPERF_CLIENT_THREADS must be at least 1\n");
       return 2;
     }
+    // Each thread sums its own handshake times; the sums of threads that run
+    // at the same time do not add up to a rate.
+    if (nThreads > 1 && (benchmarkIsConnect() || benchmarkIsResumedConnect()))
+    {
+      printf("quicperf_run_result library=%s scenario=%s status=unsupported reason=requires_one_client_thread\n",
+             benchmarkLibrary(), benchmarkScenarioName(benchmarkScenario));
+      return 77;
+    }
 
     struct sockaddr_in6 *server_in6 = (struct sockaddr_in6 *)calloc(1, sizeof(struct sockaddr_in6));
     server_in6->sin6_family = AF_INET6;
