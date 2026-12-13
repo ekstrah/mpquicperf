@@ -25,15 +25,25 @@ class AuditPublicationRunTests(unittest.TestCase):
             )
 
     def test_documented_multipath_unsupported_rows_pass(self):
-        for reason in ("requires_multipath_adapter", "multipath_not_wired_for_scenario"):
-            result = self.audit(f"picoperf\tconnect\tsyscall\tloopback\tunsupported\t{reason}\tconnections_per_second\t")
+        for binary, scenario, reason in (
+            ("tcpperf", "download", "requires_multipath_adapter"),
+            ("picoperf", "connect", "multipath_not_wired_for_scenario"),
+            ("noqperf", "idle_footprint", "multipath_not_wired_for_scenario"),
+        ):
+            result = self.audit(f"{binary}\t{scenario}\tsyscall\tloopback\tunsupported\t{reason}\tmetric\t")
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_other_unsupported_rows_still_fail(self):
-        result = self.audit("picoperf\tdownload\tsyscall\tloopback\tunsupported\trequires_duration_mode_adapter_api\tthroughput_gbps\t")
+        # A multipath reason on a binary or scenario that has multipath is a bug.
+        for binary, scenario, reason in (
+            ("picoperf", "download", "requires_duration_mode_adapter_api"),
+            ("picoperf", "download", "requires_multipath_adapter"),
+            ("picoperf", "download", "multipath_not_wired_for_scenario"),
+        ):
+            result = self.audit(f"{binary}\t{scenario}\tsyscall\tloopback\tunsupported\t{reason}\tmetric\t")
 
-        self.assertNotEqual(result.returncode, 0)
+            self.assertNotEqual(result.returncode, 0, f"{binary} {scenario} {reason}")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import csv
 import sys
 from pathlib import Path
 
-from quicperf_stats import bad_tail_quantile, flat_bootstrap_ci, median, parse_client_log_samples, quantile, stable_seed
+from quicperf_stats import bad_tail_quantile, documented_multipath_unsupported, flat_bootstrap_ci, median, parse_client_log_samples, quantile, stable_seed
 
 def read_rows(path: Path) -> list[dict[str, str]]:
     with path.open("r", encoding="utf-8") as handle:
@@ -89,9 +89,7 @@ def audit_sweep(root: Path, args: argparse.Namespace) -> tuple[Path, bool, list[
         metric = selected.get("metric", "")
         threads = selected.get("selected_threads", "")
 
-        # Multipath runs only the scenarios with one connection per client
-        # thread, and tcpperf has no multipath (docs/methodology.md).
-        multipath_unsupported = selected.get("reason", "") in {"requires_multipath_adapter", "multipath_not_wired_for_scenario"}
+        multipath_unsupported = documented_multipath_unsupported(binary, scenario, selected.get("reason", ""))
         allowed_unsupported = (binary == "tcpperf" and network == "iouring") or multipath_unsupported
         if status == "unsupported" and allowed_unsupported:
             unsupported_note = "allowed_multipath_unsupported" if multipath_unsupported else "allowed_sidecar_unsupported"
