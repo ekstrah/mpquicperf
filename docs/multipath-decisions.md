@@ -82,11 +82,14 @@ instead of deleting it.
 
 ## Tests
 
-- **The window test allows unread data up to one connection window.** Bytes
-  that arrived in the window but wait behind a packet on the other path are
-  counted by the sockets, not by the application; XQUIC's even split leaves
-  up to 13 MB so. The test passes within 15% of the measured bytes or within
-  one connection window (2026-12-13, `77f574e`).
+- **The window test allows 16 MiB of unread data.** Bytes that arrived in the
+  window but wait behind a packet on the other path are counted by the
+  sockets, not by the application; XQUIC's even split leaves up to 13 MB so.
+  The test passes within 15% of the measured bytes, or within 16 MiB, XQUIC's
+  largest receive window (`XQC_MAX_RECV_WINDOW`), plus 5% of the measured
+  bytes for packet headers and tags: one run left 15.9 MB unread. The first allowance, one
+  connection window (64 MiB, `77f574e`), could hide a post-window leak of up
+  to 64 MiB (2026-12-13).
 - **Deferred tests.** A Rust test of noq's `stream_recv` with several chunks and
   a FIN, and a regression test for the barrier pump in `88380a2` (two threads
   wait too briefly to show it), wait in the backlog. The DATAGRAM test

@@ -4,9 +4,9 @@
 # bytes of the measured window only: the client sockets receive at most 15%
 # more than the measured payload, not the drain that follows the window.
 # Data that arrived in the window but waits unread behind a packet still on
-# the other path also counts; it is allowed up to one connection window, the
-# most a receiver may hold unread. The result line reports that window as
-# socket_rcvbuf_requested.
+# the other path also counts; it is allowed up to 16 MiB, XQUIC's largest
+# receive window, plus 5% for the packet headers and tags the sockets count.
+# No other library needs the allowance.
 set -u
 unset QUICPERF_MULTIPATH_SETTLE_MS QUICPERF_PATH_RTT_US
 bin=$1
@@ -26,10 +26,9 @@ for backend in syscall iouring; do
   wait "$server" 2> /dev/null
   received=$(grep -m1 '^quicperf_multipath ' "$log" | grep -oE 'path[0-9]+_bytes_received=[0-9]+' | awk -F= '{ total += $2 } END { if (NR) print total }')
   measured=$(grep -m1 '^quicperf_result ' "$log" | grep -oE 'total_units=[0-9]+' | cut -d= -f2)
-  window=$(grep -m1 '^quicperf_result ' "$log" | grep -oE 'socket_rcvbuf_requested=[0-9]+' | cut -d= -f2)
-  if [ "$status" -eq 0 ] && [ -n "$received" ] && [ -n "$measured" ] && [ "$measured" -gt 0 ] && [ -n "$window" ] &&
-    { [ $((received * 100)) -le $((measured * 115)) ] || [ $((received - measured)) -le "$window" ]; }; then
-    echo "$backend: received $received for $measured measured, window $window"
+  if [ "$status" -eq 0 ] && [ -n "$received" ] && [ -n "$measured" ] && [ "$measured" -gt 0 ] &&
+    { [ $((received * 100)) -le $((measured * 115)) ] || [ $((received * 100 - measured * 105)) -le $((16777216 * 100)) ]; }; then
+    echo "$backend: received $received for $measured measured"
   else
     echo "$backend: exit $status, received '${received:-}' for '${measured:-}' measured"
     fail=1
