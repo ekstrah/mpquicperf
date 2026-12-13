@@ -441,7 +441,7 @@ def write_samples(path: Path | str, samples: list[Sample], append: bool = False)
             header = handle.readline().rstrip("\n").split("\t")
         if header != SAMPLE_FIELDS:
             raise ValueError(f"{sample_path} has another sample layout; write the new samples to a new file")
-        group_samples(load_samples(sample_path) + samples)
+        check_one_path_setting(sample_path, load_samples(sample_path) + samples)
     with sample_path.open("a" if append else "w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=SAMPLE_FIELDS, lineterminator="\n")
         if write_header:
@@ -500,9 +500,10 @@ def check_one_path_setting(key: object, samples: Iterable[Sample]) -> None:
     # The row key leaves out the path setting: one run measures one setting.
     # Unsupported rows carry the path count but no settle gap.
     items = list(samples)
-    settings = {(sample.paths, sample.path_settle_us) for sample in items if sample.status == "ok"}
-    if len({sample.paths for sample in items}) > 1 or len(settings) > 1:
-        raise ValueError(f"{key} mixes path settings {sorted(settings, key=str)}")
+    paths = {sample.paths for sample in items}
+    gaps = {sample.path_settle_us for sample in items if sample.status == "ok"}
+    if len(paths) > 1 or len(gaps) > 1:
+        raise ValueError(f"{key} mixes path settings: paths {sorted(paths)}, settle gaps {sorted(gaps, key=str)}")
 
 
 def group_samples(samples: list[Sample]) -> dict[RowKey, list[Sample]]:

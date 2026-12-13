@@ -183,6 +183,7 @@ def combine_rows(repo_root: Path, combined_root: Path, sweep_dirs: list[Path]) -
             grouped.setdefault(key, []).append((sweep_dir, row))
 
     combined_rows = []
+    all_samples: list[Sample] = []
     for key, source_rows in sorted(grouped.items()):
         binary, scenario, network, path_profile, threads = key
         metric = next((row.get("metric", "") for _, row in source_rows if row.get("metric")), "")
@@ -204,7 +205,7 @@ def combine_rows(repo_root: Path, combined_root: Path, sweep_dirs: list[Path]) -
             samples.extend(raw_samples(out_dir, metric))
             link_client_logs(out_dir, target_dir, label)
 
-        check_one_path_setting(key, samples)
+        all_samples.extend(samples)
         values = [sample.value for sample in samples]
 
         if values:
@@ -241,6 +242,8 @@ def combine_rows(repo_root: Path, combined_root: Path, sweep_dirs: list[Path]) -
             status = "plateau"
         reason = next((item for item in source_reasons if item), f"combined_no_samples_{status}")
         combined_rows.append(CombinedRow(binary, scenario, network, path_profile, threads, status, reason, metric=metric))
+    # The sweeps combine into one curve only if they measured one path setting.
+    check_one_path_setting("the combined sweeps", all_samples)
     return combined_rows
 
 

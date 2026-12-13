@@ -76,6 +76,9 @@ class QuicperfStatsMultipathTests(unittest.TestCase):
             self.assertEqual(len(load_samples(path)), 2)
             with self.assertRaises(ValueError):
                 write_samples(path, [single], append=True)
+            # One file holds one path setting, also across rows.
+            with self.assertRaises(ValueError):
+                write_samples(path, [dataclasses.replace(single, client_threads=multipath.client_threads + 1)], append=True)
 
             older = Path(tmp) / "older.tsv"
             older.write_text("\t".join(SAMPLE_FIELDS[:-4]) + "\n", encoding="utf-8")
@@ -89,13 +92,14 @@ class QuicperfStatsMultipathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             sweeps = []
-            for name, line in (("one-path", SINGLE_PATH_LINE), ("two-path", MULTIPATH_LINE)):
+            # Different thread counts: the two path settings meet in no row.
+            for name, line, threads in (("one-path", SINGLE_PATH_LINE, 1), ("two-path", MULTIPATH_LINE, 2)):
                 run = root / name / "run"
                 run.mkdir(parents=True)
                 (run / "picoperf-download-syscall-loopback-1.client.log").write_text(line + "\n", encoding="utf-8")
                 (root / name / "saturation-samples.tsv").write_text(
                     "binary\tscenario\tnetwork\tpath_profile\tthreads\tstatus\tmetric\tsamples\tout_dir\n"
-                    f"picoperf\tdownload\tsyscall\tloopback\t1\tok\tthroughput_gbps\t1\t{run}\n",
+                    f"picoperf\tdownload\tsyscall\tloopback\t{threads}\tok\tthroughput_gbps\t1\t{run}\n",
                     encoding="utf-8",
                 )
                 sweeps.append(root / name)

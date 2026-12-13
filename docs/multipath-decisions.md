@@ -67,7 +67,8 @@ instead of deleting it.
 
 - **One path setting per run.** `RowKey` leaves out the path count; samples,
   appended sample files and combined sweeps that mix path settings are refused
-  (`82be772`, `94c7580`). Putting a single-path baseline and a multipath row in
+  (`82be772`, `94c7580`), over the whole file or all sweeps, not only within a
+  row, so a resumed run with another path count stops (2026-12-13). Putting a single-path baseline and a multipath row in
   one dataset waits for Phase 7.
 - **Documented gaps are not failures.** Unsupported rows with the documented
   multipath reasons pass the audit, are listed after the result tables, and do
