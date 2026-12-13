@@ -123,7 +123,8 @@ is longer, so that path setup ends before the window. The baseline of a
 multipath row is the same scenario with one path. The shared I/O layer counts
 the packets and bytes of each client socket during the measured window (the
 handshake, the validation of the extra paths and, in duration mode, the drain
-after the window do not count), and the client prints them on a
+after the window do not count; a duration `datagram` row counts its echo
+drain, as its delivered datagrams do), and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
 negotiated and some path carried data. The line's `multipath_status` is
 `all_paths_used` when each path carried at least 1% of the bytes that the

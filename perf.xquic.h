@@ -713,7 +713,6 @@ private:
 
   void recordDurationResult(uint64_t completedUnits, uint64_t startUs, uint64_t endUs)
   {
-    this->recordWindowEndCounters();
     durationCompletedUnits = completedUnits;
     durationMeasuredSeconds = std::max(0.000001, static_cast<double>(endUs - startUs) / 1'000'000.0);
   }
@@ -3635,7 +3634,7 @@ private:
       advance(1);
     }
     durationTransferRunning = false;
-    const uint64_t measuredEndUs = std::min<uint64_t>(timeNowUs(), durationTransferDeadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(timeNowUs(), durationTransferDeadlineUs);
     recordDurationResult(durationCompletedUnits, startUs, measuredEndUs);
 
     const uint64_t doneDeadlineUs = timeNowUs() + benchmarkDurationCompletionDrainUs;
@@ -3686,7 +3685,7 @@ private:
     }
     durationTransferRunning = false;
     bytesInFlight = 0;
-    const uint64_t measuredEndUs = std::min<uint64_t>(timeNowUs(), durationTransferDeadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(timeNowUs(), durationTransferDeadlineUs);
     recordDurationResult(durationCompletedUnits, startUs, measuredEndUs);
 
     writeToStream(stream);
@@ -3765,7 +3764,7 @@ private:
 
     durationTransferRunning = false;
     genericDurationOpening = false;
-    const uint64_t measuredEndUs = std::min<uint64_t>(timeNowUs(), durationTransferDeadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(timeNowUs(), durationTransferDeadlineUs);
     recordDurationResult(durationCompletedUnits, startUs, measuredEndUs);
 
     const uint64_t drainDeadlineUs = timeNowUs() + 500'000;
@@ -4074,7 +4073,7 @@ public:
         if (durationDatagram)
         {
           durationTransferRunning = false;
-          const uint64_t measuredEndUs = std::min<uint64_t>(timeNowUs(), durationTransferDeadlineUs);
+          const uint64_t measuredEndUs = this->endMeasuredWindow(timeNowUs(), durationTransferDeadlineUs);
           recordDurationResult(datagramClientReceived, durationStartUs, measuredEndUs);
         }
         benchmarkRecordDatagramClientCounters(datagramClientSent, datagramClientReceived);

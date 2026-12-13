@@ -414,7 +414,6 @@ private:
 
   void recordDurationResult(uint64_t completedUnits, uint64_t startUs, uint64_t endUs)
   {
-    this->recordWindowEndCounters();
     durationCompletedUnits = completedUnits;
     durationMeasuredSeconds = std::max(0.000001, static_cast<double>(endUs - startUs) / 1'000'000.0);
   }
@@ -1184,7 +1183,7 @@ private:
       }
       pumpOnce(std::min<uint64_t>(1000, deadlineUs - currentUs));
     }
-    const uint64_t measuredEndUs = std::min<uint64_t>(nowUs(), deadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
     recordDurationResult(received, startUs, measuredEndUs);
 
     uint8_t done = 0;
@@ -1232,7 +1231,7 @@ private:
       }
       pumpOnce(std::min<uint64_t>(1000, deadlineUs - currentUs));
     }
-    const uint64_t measuredEndUs = std::min<uint64_t>(nowUs(), deadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
 
     uint64_t delivered = 0;
     if (!recvDurationUploadCount(nowUs() + benchmarkDurationCompletionDrainUs, delivered))
@@ -1455,7 +1454,7 @@ private:
       }
     }
 
-    const uint64_t measuredEndUs = std::min<uint64_t>(nowUs(), deadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
     const uint64_t drainDeadlineUs = nowUs() + benchmarkDurationCompletionDrainUs;
     while (!active.empty() && nowUs() < drainDeadlineUs)
     {
@@ -1838,7 +1837,7 @@ private:
       }
     }
 
-    const uint64_t measuredEndUs = std::min<uint64_t>(nowUs(), deadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
     recordDurationResult(durationCompletedUnits, startUs, measuredEndUs);
     for (auto& streamState : active)
     {
@@ -2134,7 +2133,7 @@ private:
       }
     }
 
-    const uint64_t measuredEndUs = std::min<uint64_t>(nowUs(), deadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
     recordDurationResult(durationCompletedUnits, startUs, measuredEndUs);
     for (auto& streamState : active)
     {
@@ -2294,7 +2293,7 @@ private:
         pumpOnce(std::min<uint64_t>(1000, deadlineUs - currentUs));
       }
     }
-    const uint64_t measuredEndUs = std::min<uint64_t>(nowUs(), deadlineUs);
+    const uint64_t measuredEndUs = this->endMeasuredWindow(nowUs(), deadlineUs);
 
     uint64_t doneStream = openClientBidiStream();
     uint8_t done = 0;

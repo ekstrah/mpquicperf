@@ -1270,6 +1270,7 @@ int main(int argc, char *argv[])
           windowCounters.push_back(client->countersForPath(path));
         }
       }
+      client->windowEndCounters.clear();
       auto start = std::chrono::steady_clock::now();
       client->startPerfTest(bytesForTest);
       auto end = std::chrono::steady_clock::now();
