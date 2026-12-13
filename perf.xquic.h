@@ -233,7 +233,6 @@ private:
   uint64_t datagramClientSent = 0;
   uint64_t datagramClientReceived = 0;
   uint64_t datagramClientDrainDeadlineUs = 0;
-  bool datagramDoneSignalSent = false;
   bool datagramDoneStreamWritten = false;
   size_t datagramClientMss = 0;
   bool datagramStarted = false;
@@ -268,7 +267,7 @@ private:
       if (benchmarkScenario == BenchmarkScenario::datagram)
       {
         return datagramClientSendBudgetReached() &&
-               datagramDoneSignalSent &&
+               datagramDoneStreamWritten &&
                datagramClientDrainDeadlineUs != 0 &&
                timeNowUs() >= datagramClientDrainDeadlineUs;
       }
@@ -989,6 +988,8 @@ private:
     DatagramConnState *raw = state.get();
     datagramServerConns.push_back(std::move(state));
     xqc_datagram_set_user_data(activeConn, raw);
+    // The server's done streams reach their connection's state through it.
+    xqc_conn_set_alp_user_data(activeConn, raw);
     return raw;
   }
 
@@ -1338,7 +1339,7 @@ private:
     fprintf(
         stderr,
         "xquic debug=datagram_stall role=%s connected=%d closed=%d sent=%llu received=%llu "
-        "target=%llu mss=%zu canSend=%d started=%d stream=%p doneSignal=%d doneWritten=%d drainDeadline=%llu serverComplete=%u/%u "
+        "target=%llu mss=%zu canSend=%d started=%d stream=%p doneWritten=%d drainDeadline=%llu serverComplete=%u/%u "
         "socketBlocked=%d sendPool=%u pendingSqes=%llu outstandingSends=%llu sqReady=%u cqReady=%u states=%zu\n",
         (mode & Mode::client) ? "client" : "server",
         connected ? 1 : 0,
@@ -1350,7 +1351,6 @@ private:
         datagramClientCanSend() ? 1 : 0,
         datagramStarted ? 1 : 0,
         static_cast<void *>(stream),
-        datagramDoneSignalSent ? 1 : 0,
         datagramDoneStreamWritten ? 1 : 0,
         static_cast<unsigned long long>(datagramClientDrainDeadlineUs),
         serverCompletedConnections,
@@ -1386,7 +1386,7 @@ private:
     {
       if (benchmarkScenario != BenchmarkScenario::datagram ||
           !datagramClientSendBudgetReached() ||
-          !datagramDoneSignalSent)
+          !datagramDoneStreamWritten)
       {
         return;
       }
@@ -1405,7 +1405,7 @@ private:
   {
     if constexpr (mode & Mode::client)
     {
-      if (datagramDoneSignalSent && datagramDoneStreamWritten)
+      if (datagramDoneStreamWritten)
       {
         maybeStartDatagramClientDrain();
         return true;
@@ -1414,12 +1414,10 @@ private:
       {
         return false;
       }
-      datagramDoneSignalSent = true;
       uint8_t done = 0;
       ssize_t written = xqc_stream_send(stream, &done, sizeof(done), 1);
       if (written == -XQC_EAGAIN)
       {
-        maybeStartDatagramClientDrain();
         return false;
       }
       if (written < 0)
@@ -1427,13 +1425,10 @@ private:
         fprintf(stderr, "xquic datagram done stream send failed rv=%zd\n", written);
         abort();
       }
-      if (written >= 0)
-      {
-        datagramDoneStreamWritten = true;
-        maybeStartDatagramClientDrain();
-        drainIouringSends();
-      }
-      return datagramDoneStreamWritten;
+      datagramDoneStreamWritten = true;
+      maybeStartDatagramClientDrain();
+      drainIouringSends();
+      return true;
     }
     return false;
   }
@@ -1981,7 +1976,12 @@ private:
       DatagramConnState *datagramState = nullptr;
       if (benchmarkScenario == BenchmarkScenario::datagram)
       {
-        datagramState = self->datagramServerStateFor(self->conn);
+        datagramState = static_cast<DatagramConnState *>(xqc_get_conn_alp_user_data_by_stream(newStream));
+        if (datagramState == nullptr)
+        {
+          fprintf(stderr, "xquic: a DATAGRAM done stream has no connection state\n");
+          abort();
+        }
       }
       self->newServerStreamState(newStream, datagramState);
     }
@@ -4044,7 +4044,6 @@ public:
         datagramClientSent = 0;
         datagramClientReceived = 0;
         datagramClientDrainDeadlineUs = 0;
-        datagramDoneSignalSent = false;
         datagramDoneStreamWritten = false;
         datagramClientMss = conn != nullptr ? xqc_datagram_get_mss(conn) : 0;
         datagramClientSeen.assign(benchmarkDatagramSeenBytes(), 0);
