@@ -71,7 +71,14 @@ instead of deleting it.
   client's `QUICPERF_LOCAL_ADDRESS` and the server's `QUICPERF_REMOTE_ADDRESS`
   take one address or one per path, and other counts stop the run.
   Picoquic's BDP seed is refused with more than one path, because it would
-  give path 0 the window of all paths.
+  give path 0 the window of all paths (`3d996ab`).
+- **Named references for shaped-path results.** No IETF document defines a
+  multipath QUIC benchmark, so the methodology is the fork's own. A multipath
+  row is judged against the best single path, the first goal of RFC 6356,
+  Section 2; each path is validated before it is measured, as in RFC 6349.
+  draft-huitema-moq-qperfm defines a media workload and no measurement
+  method; it is the model for a later latency and failover scenario
+  (2026-12-14).
 
 ## Results and statistics
 

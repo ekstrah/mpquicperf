@@ -140,10 +140,16 @@ the multi-thread result divides by the longest window and assumes the windows
 overlap. A multipath result line gives the largest difference between the
 threads' window starts as `window_start_spread_us`.
 The baseline of a
-multipath row is the same scenario with one path. The shared I/O layer counts
-the packets and bytes of each client socket during the measured window (the
-handshake, the validation of the extra paths and, in duration mode, the drain
-after the window do not count; a duration `datagram` row counts its echo
+multipath row is the same scenario with one path; on shaped paths, with one
+path on each link alone. A multipath row is judged by the first goal of RFC
+6356, Section 2: a multipath flow "should perform at least as well as a single
+path flow would on the best of the paths available to it". The shaped paths
+share no link, so the RFC's second goal, to take no more of a shared link than
+a single flow, is not tested. As in RFC 6349, each shaped path's rate and
+round-trip time are validated before a transport is measured over it. The
+shared I/O layer counts the packets and bytes of each client socket during the
+measured window (the handshake, the validation of the extra paths and, in
+duration mode, the drain after the window do not count; a duration `datagram` row counts its echo
 drain, as its delivered datagrams do), and the client prints them on a
 `quicperf_multipath` line. A run stops without a result unless multipath was
 negotiated, every client socket sent and received packets before the window,
