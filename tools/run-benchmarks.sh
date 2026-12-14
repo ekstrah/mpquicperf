@@ -564,10 +564,11 @@ for bin in "${binaries[@]}"; do
         if [[ -n "${QUICPERF_SERVER_PORT:-}" ]]; then
           server_port="$QUICPERF_SERVER_PORT"
         elif [[ -n "$port_slot_offset" ]]; then
-          port_slot=$(((port_slot_offset + run_ordinal - 1) % 512))
+          # 64-port blocks below the kernel's ephemeral ports, which start at 32768 by default.
+          port_slot=$(((port_slot_offset + run_ordinal - 1) % ((32768 - 10000) / 64)))
           server_port=$((10000 + port_slot * 64))
         else
-          choose_auto_port_block server_port 10000 39999 "$paths"
+          choose_auto_port_block server_port 10000 32767 "$paths"
         fi
         if [[ -n "${QUICPERF_CLIENT_BASE_PORT:-}" ]]; then
           client_base_port="$QUICPERF_CLIENT_BASE_PORT"

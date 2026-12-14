@@ -134,6 +134,9 @@ instead of deleting it.
     path; per-path addresses in namespaces need per-path endpoints. The
     single server address of shaped paths keeps the assumption true. XQUIC's
     5 s limit on the DATAGRAM close could be short on slow, lossy paths.
+    Server ports now stay below the kernel's ephemeral ports (32768). The
+    runner's port check reads the host's sockets only; a namespace run needs
+    none, because each sample sets up new, empty namespaces.
   - Phase 7: the audit accepts `multipath_not_wired_for_scenario` without
     checking that the run had two or more paths (the files it reads have no
     path column yet); `window_start_spread_us` goes into the samples and the
