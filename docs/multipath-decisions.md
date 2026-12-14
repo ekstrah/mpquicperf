@@ -127,10 +127,12 @@ instead of deleting it.
 - **When to push.** Before Phase 5, after this batch's review and a decision
   on squashing the local commits, or after Phase 5.
 - **Per-path RTT** moves to Phase 5, where shaped paths have round trips the
-  settle gap must cover.
+  settle gap must cover. Done: a profile of several paths gives the largest
+  round trip of its paths, so the settle gap covers the slowest one.
 - **Deferred findings of the pre-Phase-5 review** (2026-12-13):
   - Phase 5: noq's client assumes one server IP address with one port per
-    path; per-path addresses in namespaces need per-path endpoints. XQUIC's
+    path; per-path addresses in namespaces need per-path endpoints. The
+    single server address of shaped paths keeps the assumption true. XQUIC's
     5 s limit on the DATAGRAM close could be short on slow, lossy paths.
   - Phase 7: the audit accepts `multipath_not_wired_for_scenario` without
     checking that the run had two or more paths (the files it reads have no

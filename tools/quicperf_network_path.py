@@ -19,10 +19,9 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PROFILE_PATH = ROOT / "profiles" / "network" / "wan-profiles.json"
-CLIENT_IFACE = "qpc0"
-SERVER_IFACE = "qps0"
 ROUTER_CLIENT_IFACE = "qprc0"
 ROUTER_SERVER_IFACE = "qprs0"
+MAX_PATHS = 8
 
 
 class NetworkPathError(RuntimeError):
@@ -71,6 +70,11 @@ def load_profiles(path: Path = DEFAULT_PROFILE_PATH) -> dict[str, dict[str, Any]
 
 
 def profile_by_name(name: str) -> dict[str, Any]:
+    if "+" in name:
+        paths = [profile_by_name(part) for part in name.split("+")]
+        if len(paths) > MAX_PATHS or any(path["kind"] != "namespace" for path in paths):
+            raise NetworkPathError(f"profile {name!r} needs 2 to {MAX_PATHS} namespace profiles")
+        return {"name": name, "kind": "namespace", "paths": paths}
     profiles = load_profiles()
     if name not in profiles:
         known = " ".join(sorted(profiles))
@@ -213,7 +217,15 @@ def validate_profile(profile: dict[str, Any]) -> None:
             raise NetworkPathError(f"profile {profile['name']} has invalid trace step {step!r}")
 
 
+def path_profiles(profile: dict[str, Any]) -> list[dict[str, Any]]:
+    return profile.get("paths", [profile])
+
+
+# A profile of several paths gives the sum of their rates and the largest of
+# their round trips, so that windows and settle gaps cover all paths.
 def max_rate_bps(profile: dict[str, Any]) -> int:
+    if "paths" in profile:
+        return sum(max_rate_bps(path) for path in profile["paths"])
     rates = [int(profile.get("downlink_bps", 0)), int(profile.get("uplink_bps", 0))]
     for step in profile.get("trace", []):
         rates.append(int(step["downlink_bps"]))
@@ -222,6 +234,8 @@ def max_rate_bps(profile: dict[str, Any]) -> int:
 
 
 def rtt_us(profile: dict[str, Any]) -> int:
+    if "paths" in profile:
+        return max(rtt_us(path) for path in profile["paths"])
     return int(profile.get("rtt_us", int(profile.get("one_way_delay_us", 0)) * 2))
 
 
@@ -242,6 +256,8 @@ def trace_step_profile(profile: dict[str, Any], step: dict[str, Any]) -> dict[st
 
 
 def max_rtt_us(profile: dict[str, Any]) -> int:
+    if "paths" in profile:
+        return max(max_rtt_us(path) for path in profile["paths"])
     rtts = [rtt_us(profile)]
     for step in profile.get("trace", []):
         rtts.append(rtt_us(trace_step_profile(profile, step)))
@@ -257,22 +273,37 @@ def bdp_window_bytes(profile: dict[str, Any]) -> int:
     return max(1 * 1024 * 1024, min(512 * 1024 * 1024, bdp * 4))
 
 
-def namespace_names(profile: dict[str, Any], run_id: str) -> dict[str, str]:
+def namespace_names(profile: dict[str, Any], run_id: str) -> dict[str, Any]:
     digest = hashlib.sha1(f"{profile['name']}:{run_id}".encode("utf-8")).hexdigest()[:8]
-    subnet = max(1, int(digest[:4], 16))
+    subnet = 1 + int(digest[:4], 16) % 0xFFF0
+    paths = []
+    for path in range(len(path_profiles(profile))):
+        client_subnet = f"2001:db8:120:{subnet + path:x}"
+        server_subnet = f"2001:db8:121:{subnet + path:x}"
+        paths.append(
+            {
+                "router_ns": f"qpr{path}-{digest}",
+                "client_host_if": f"qpc{digest}{path}",
+                "router_client_host_if": f"qrc{digest}{path}",
+                "server_host_if": f"qps{digest}{path}",
+                "router_server_host_if": f"qrs{digest}{path}",
+                "client_if": f"qpc{path}",
+                "server_if": f"qps{path}",
+                "client_prefix": f"{client_subnet}::/64",
+                "client_address": f"{client_subnet}::2",
+                "router_client_address": f"{client_subnet}::1",
+                "server_link_address": f"{server_subnet}::2",
+                "router_server_address": f"{server_subnet}::1",
+                "table": str(100 + path),
+            }
+        )
     return {
         "id": digest,
         "client_ns": f"qpc-{digest}",
         "server_ns": f"qps-{digest}",
-        "router_ns": f"qpr-{digest}",
-        "client_host_if": f"qpc{digest}",
-        "router_client_host_if": f"qrc{digest}",
-        "server_host_if": f"qps{digest}",
-        "router_server_host_if": f"qrs{digest}",
-        "client_address": f"2001:db8:120:{subnet:x}::2",
-        "router_client_address": f"2001:db8:120:{subnet:x}::1",
-        "server_address": f"2001:db8:121:{subnet:x}::2",
-        "router_server_address": f"2001:db8:121:{subnet:x}::1",
+        "server_address": f"2001:db8:122:{subnet:x}::2",
+        "client_address": ",".join(path["client_address"] for path in paths),
+        "paths": paths,
     }
 
 
@@ -321,57 +352,98 @@ def tc_replace_command(namespace: str, device: str, profile: dict[str, Any], rat
     return ["ip", "netns", "exec", namespace, "tc", *args]
 
 
-def apply_tc(profile: dict[str, Any], state: dict[str, Any], downlink_bps: int, uplink_bps: int) -> None:
-    router_ns = state["router_ns"]
+def apply_tc(profile: dict[str, Any], router_ns: str, downlink_bps: int, uplink_bps: int) -> None:
     run(tc_replace_command(router_ns, ROUTER_CLIENT_IFACE, profile, downlink_bps))
     run(tc_replace_command(router_ns, ROUTER_SERVER_IFACE, profile, uplink_bps))
 
 
-def iface_mac(namespace: str, device: str) -> str:
-    completed = run_ns(namespace, ["cat", f"/sys/class/net/{device}/address"], capture=True)
-    mac = (completed.stdout or "").strip()
-    if not mac:
-        raise NetworkPathError(f"could not read mac address for {namespace}:{device}")
-    return mac
+def interface_mac(names: dict[str, Any], path: int, end: int) -> str:
+    digest = names["id"]
+    return f"02:{digest[0:2]}:{digest[2:4]}:{digest[4:6]}:{path:02x}:{end:02x}"
 
 
-def add_static_neighbor(namespace: str, device: str, address: str, mac: str) -> None:
-    run_ns(namespace, ["ip", "-6", "neigh", "replace", address, "lladdr", mac, "dev", device, "nud", "permanent"])
+# Each path is client <-> its own router <-> server, shaped in the router in
+# both directions. The client sends from address i through router i; it has no
+# default route, so a socket bound to no path address cannot reach the server.
+# The server address sits on lo, and each client prefix routes back through its
+# router.
+def setup_commands(profile: dict[str, Any], names: dict[str, Any]) -> list[list[str]]:
+    client_ns = names["client_ns"]
+    server_ns = names["server_ns"]
+    server_address = names["server_address"]
 
+    def in_ns(namespace: str, *command: str) -> list[str]:
+        return ["ip", "netns", "exec", namespace, *command]
 
-def configure_static_neighbors(names: dict[str, str]) -> dict[str, str]:
-    client_mac = iface_mac(names["client_ns"], CLIENT_IFACE)
-    server_mac = iface_mac(names["server_ns"], SERVER_IFACE)
-    router_client_mac = iface_mac(names["router_ns"], ROUTER_CLIENT_IFACE)
-    router_server_mac = iface_mac(names["router_ns"], ROUTER_SERVER_IFACE)
-
-    add_static_neighbor(names["client_ns"], CLIENT_IFACE, names["router_client_address"], router_client_mac)
-    add_static_neighbor(names["router_ns"], ROUTER_CLIENT_IFACE, names["client_address"], client_mac)
-    add_static_neighbor(names["server_ns"], SERVER_IFACE, names["router_server_address"], router_server_mac)
-    add_static_neighbor(names["router_ns"], ROUTER_SERVER_IFACE, names["server_address"], server_mac)
-
-    return {
-        "client_mac": client_mac,
-        "server_mac": server_mac,
-        "router_client_mac": router_client_mac,
-        "router_server_mac": router_server_mac,
-    }
+    commands = [
+        ["ip", "netns", "add", client_ns],
+        ["ip", "netns", "add", server_ns],
+        in_ns(client_ns, "ip", "link", "set", "lo", "up"),
+        in_ns(server_ns, "ip", "link", "set", "lo", "up"),
+        in_ns(server_ns, "ip", "-6", "addr", "add", f"{server_address}/128", "dev", "lo", "nodad"),
+    ]
+    for index, (path, path_profile) in enumerate(zip(names["paths"], path_profiles(profile))):
+        router_ns = path["router_ns"]
+        client_mac = interface_mac(names, index, 1)
+        router_client_mac = interface_mac(names, index, 2)
+        server_mac = interface_mac(names, index, 3)
+        router_server_mac = interface_mac(names, index, 4)
+        commands += [
+            ["ip", "netns", "add", router_ns],
+            in_ns(router_ns, "ip", "link", "set", "lo", "up"),
+            in_ns(router_ns, "sysctl", "-q", "-w", "net.ipv6.conf.all.forwarding=1"),
+            ["ip", "link", "add", path["client_host_if"], "address", client_mac, "type", "veth",
+             "peer", "name", path["router_client_host_if"], "address", router_client_mac],
+            ["ip", "link", "add", path["server_host_if"], "address", server_mac, "type", "veth",
+             "peer", "name", path["router_server_host_if"], "address", router_server_mac],
+            ["ip", "link", "set", path["client_host_if"], "netns", client_ns],
+            ["ip", "link", "set", path["router_client_host_if"], "netns", router_ns],
+            ["ip", "link", "set", path["server_host_if"], "netns", server_ns],
+            ["ip", "link", "set", path["router_server_host_if"], "netns", router_ns],
+            in_ns(client_ns, "ip", "link", "set", path["client_host_if"], "name", path["client_if"]),
+            in_ns(router_ns, "ip", "link", "set", path["router_client_host_if"], "name", ROUTER_CLIENT_IFACE),
+            in_ns(server_ns, "ip", "link", "set", path["server_host_if"], "name", path["server_if"]),
+            in_ns(router_ns, "ip", "link", "set", path["router_server_host_if"], "name", ROUTER_SERVER_IFACE),
+            in_ns(client_ns, "ip", "-6", "addr", "add", f"{path['client_address']}/64", "dev", path["client_if"], "nodad"),
+            in_ns(router_ns, "ip", "-6", "addr", "add", f"{path['router_client_address']}/64", "dev", ROUTER_CLIENT_IFACE, "nodad"),
+            in_ns(server_ns, "ip", "-6", "addr", "add", f"{path['server_link_address']}/64", "dev", path["server_if"], "nodad"),
+            in_ns(router_ns, "ip", "-6", "addr", "add", f"{path['router_server_address']}/64", "dev", ROUTER_SERVER_IFACE, "nodad"),
+            in_ns(client_ns, "ip", "link", "set", path["client_if"], "up"),
+            in_ns(router_ns, "ip", "link", "set", ROUTER_CLIENT_IFACE, "up"),
+            in_ns(server_ns, "ip", "link", "set", path["server_if"], "up"),
+            in_ns(router_ns, "ip", "link", "set", ROUTER_SERVER_IFACE, "up"),
+            in_ns(client_ns, "ip", "-6", "neigh", "replace", path["router_client_address"], "lladdr", router_client_mac,
+                  "dev", path["client_if"], "nud", "permanent"),
+            in_ns(router_ns, "ip", "-6", "neigh", "replace", path["client_address"], "lladdr", client_mac,
+                  "dev", ROUTER_CLIENT_IFACE, "nud", "permanent"),
+            in_ns(router_ns, "ip", "-6", "neigh", "replace", path["server_link_address"], "lladdr", server_mac,
+                  "dev", ROUTER_SERVER_IFACE, "nud", "permanent"),
+            in_ns(server_ns, "ip", "-6", "neigh", "replace", path["router_server_address"], "lladdr", router_server_mac,
+                  "dev", path["server_if"], "nud", "permanent"),
+            in_ns(client_ns, "ip", "-6", "route", "add", "default", "via", path["router_client_address"],
+                  "dev", path["client_if"], "table", path["table"]),
+            in_ns(client_ns, "ip", "-6", "rule", "add", "from", f"{path['client_address']}/128",
+                  "table", path["table"], "pref", path["table"]),
+            in_ns(router_ns, "ip", "-6", "route", "add", f"{server_address}/128", "via", path["server_link_address"],
+                  "dev", ROUTER_SERVER_IFACE),
+            in_ns(server_ns, "ip", "-6", "route", "add", path["client_prefix"], "via", path["router_server_address"],
+                  "dev", path["server_if"], "src", server_address),
+            tc_replace_command(router_ns, ROUTER_CLIENT_IFACE, path_profile, int(path_profile["downlink_bps"])),
+            tc_replace_command(router_ns, ROUTER_SERVER_IFACE, path_profile, int(path_profile["uplink_bps"])),
+        ]
+    return commands
 
 
 def plan_commands(profile: dict[str, Any], run_id: str) -> dict[str, Any]:
-    names = namespace_names(profile, run_id)
     if profile["kind"] == "loopback":
         return {"profile": profile["name"], "kind": "loopback", "commands": []}
+    names = namespace_names(profile, run_id)
     return {
         "profile": profile["name"],
         "kind": "namespace",
         "names": names,
-        "tc": {
-            "downlink": tc_replace_command(names["router_ns"], ROUTER_CLIENT_IFACE, profile, int(profile["downlink_bps"])),
-            "uplink": tc_replace_command(names["router_ns"], ROUTER_SERVER_IFACE, profile, int(profile["uplink_bps"])),
-        },
-        "static_neighbors": True,
-        "trace": profile.get("trace", []),
+        "commands": setup_commands(profile, names),
+        "traces": [path.get("trace", []) for path in path_profiles(profile)],
     }
 
 
@@ -388,7 +460,7 @@ def write_env(state: dict[str, Any]) -> None:
         "QUICPERF_CLIENT_NAMESPACE": state.get("client_ns", ""),
         "QUICPERF_SERVER_ADDRESS": state.get("server_address", "loopback"),
         "QUICPERF_CLIENT_ADDRESS": state.get("client_address", "loopback"),
-        "QUICPERF_ROUTER_NAMESPACE": state.get("router_ns", ""),
+        "QUICPERF_ROUTER_NAMESPACE": ",".join(path["router_ns"] for path in state.get("paths", [])),
     }
     for key, value in env.items():
         print(f"{key}={shlex.quote(str(value))}")
@@ -420,69 +492,37 @@ def setup_namespace(profile: dict[str, Any], run_id: str, state_path: Path, star
     names = namespace_names(profile, run_id)
     cleanup_state({**names, "kind": "namespace"}, quiet=True)
     try:
-        for ns in (names["client_ns"], names["server_ns"], names["router_ns"]):
-            run(["ip", "netns", "add", ns])
-
-        run(["ip", "link", "add", names["client_host_if"], "type", "veth", "peer", "name", names["router_client_host_if"]])
-        run(["ip", "link", "add", names["server_host_if"], "type", "veth", "peer", "name", names["router_server_host_if"]])
-        run(["ip", "link", "set", names["client_host_if"], "netns", names["client_ns"]])
-        run(["ip", "link", "set", names["router_client_host_if"], "netns", names["router_ns"]])
-        run(["ip", "link", "set", names["server_host_if"], "netns", names["server_ns"]])
-        run(["ip", "link", "set", names["router_server_host_if"], "netns", names["router_ns"]])
-
-        run_ns(names["client_ns"], ["ip", "link", "set", names["client_host_if"], "name", CLIENT_IFACE])
-        run_ns(names["server_ns"], ["ip", "link", "set", names["server_host_if"], "name", SERVER_IFACE])
-        run_ns(names["router_ns"], ["ip", "link", "set", names["router_client_host_if"], "name", ROUTER_CLIENT_IFACE])
-        run_ns(names["router_ns"], ["ip", "link", "set", names["router_server_host_if"], "name", ROUTER_SERVER_IFACE])
-
-        for ns in (names["client_ns"], names["server_ns"], names["router_ns"]):
-            run_ns(ns, ["ip", "link", "set", "lo", "up"])
-
-        run_ns(names["client_ns"], ["ip", "-6", "addr", "add", f"{names['client_address']}/64", "dev", CLIENT_IFACE, "nodad"])
-        run_ns(names["router_ns"], ["ip", "-6", "addr", "add", f"{names['router_client_address']}/64", "dev", ROUTER_CLIENT_IFACE, "nodad"])
-        run_ns(names["server_ns"], ["ip", "-6", "addr", "add", f"{names['server_address']}/64", "dev", SERVER_IFACE, "nodad"])
-        run_ns(names["router_ns"], ["ip", "-6", "addr", "add", f"{names['router_server_address']}/64", "dev", ROUTER_SERVER_IFACE, "nodad"])
-
-        run_ns(names["client_ns"], ["ip", "link", "set", CLIENT_IFACE, "up"])
-        run_ns(names["server_ns"], ["ip", "link", "set", SERVER_IFACE, "up"])
-        run_ns(names["router_ns"], ["ip", "link", "set", ROUTER_CLIENT_IFACE, "up"])
-        run_ns(names["router_ns"], ["ip", "link", "set", ROUTER_SERVER_IFACE, "up"])
-
-        run_ns(names["router_ns"], ["sysctl", "-q", "-w", "net.ipv6.conf.all.forwarding=1"])
-        run_ns(names["client_ns"], ["ip", "-6", "route", "add", "default", "via", names["router_client_address"], "dev", CLIENT_IFACE])
-        run_ns(names["server_ns"], ["ip", "-6", "route", "add", "default", "via", names["router_server_address"], "dev", SERVER_IFACE])
-        static_neighbors = configure_static_neighbors(names)
-
-        apply_tc(profile, names, int(profile["downlink_bps"]), int(profile["uplink_bps"]))
-
+        for command in setup_commands(profile, names):
+            run(command)
+        paths = path_profiles(profile)
         state = {
             **names,
-            **static_neighbors,
             "kind": "namespace",
             "profile": profile["name"],
             "rtt_us": rtt_us(profile),
-            "downlink_bps": int(profile["downlink_bps"]),
-            "uplink_bps": int(profile["uplink_bps"]),
+            "downlink_bps": sum(int(path["downlink_bps"]) for path in paths),
+            "uplink_bps": sum(int(path["uplink_bps"]) for path in paths),
             "max_rate_bps": max_rate_bps(profile),
             "bdp_window_bytes": bdp_window_bytes(profile),
             "trace_time_scale": trace_time_scale,
             "state_path": str(state_path),
+            "variation_pids": [],
         }
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
 
-        if start_variation and len(profile.get("trace", [])) > 1:
-            log_path = state_path.with_suffix(".variation.log")
-            log = log_path.open("ab")
+        for index, path in enumerate(paths):
+            if not start_variation or len(path.get("trace", [])) <= 1:
+                continue
+            log = state_path.with_suffix(f".variation{index}.log").open("ab")
             proc = subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "vary", "--state", str(state_path)],
+                [sys.executable, str(Path(__file__).resolve()), "vary", "--state", str(state_path), "--path", str(index)],
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-            state["variation_pid"] = proc.pid
-            state["variation_log"] = str(log_path)
-            state_path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+            state["variation_pids"].append(proc.pid)
+        state_path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
         return state
     except Exception:
         cleanup_state({**names, "kind": "namespace"}, quiet=True)
@@ -495,8 +535,7 @@ def read_state(path: Path) -> dict[str, Any]:
 
 
 def cleanup_state(state: dict[str, Any], quiet: bool = False) -> None:
-    pid = state.get("variation_pid")
-    if pid:
+    for pid in state.get("variation_pids", []):
         try:
             os.killpg(int(pid), signal.SIGTERM)
         except ProcessLookupError:
@@ -508,17 +547,17 @@ def cleanup_state(state: dict[str, Any], quiet: bool = False) -> None:
                 pass
     if state.get("kind") != "namespace":
         return
-    for ns_key in ("client_ns", "server_ns", "router_ns"):
-        ns = state.get(ns_key)
+    paths = state.get("paths", [])
+    for ns in [state.get("client_ns"), state.get("server_ns"), *(path["router_ns"] for path in paths)]:
         if not ns:
             continue
         completed = run(["ip", "netns", "delete", ns], check=False, capture=True)
         if completed.returncode != 0 and not quiet and "No such file" not in (completed.stderr or ""):
             print(completed.stderr or completed.stdout, file=sys.stderr)
-    for link_key in ("client_host_if", "server_host_if", "router_client_host_if", "router_server_host_if"):
-        link = state.get(link_key)
-        if link:
-            run(["ip", "link", "delete", link], check=False, capture=True)
+    # A setup that failed may leave a veth in the host namespace.
+    for path in paths:
+        for link_key in ("client_host_if", "server_host_if", "router_client_host_if", "router_server_host_if"):
+            run(["ip", "link", "delete", path[link_key]], check=False, capture=True)
 
 
 def snapshot_state(state: dict[str, Any], output: Path) -> None:
@@ -526,8 +565,8 @@ def snapshot_state(state: dict[str, Any], output: Path) -> None:
     lines: list[str] = []
     lines.append(json.dumps(state, indent=2, sort_keys=True))
     if state.get("kind") == "namespace":
-        for ns in (state["client_ns"], state["router_ns"], state["server_ns"]):
-            for command in (["ip", "addr"], ["ip", "-6", "route"], ["tc", "-s", "qdisc"]):
+        for ns in (state["client_ns"], *(path["router_ns"] for path in state["paths"]), state["server_ns"]):
+            for command in (["ip", "addr"], ["ip", "-6", "rule"], ["ip", "-6", "route", "show", "table", "all"], ["tc", "-s", "qdisc"]):
                 completed = run_ns(ns, command, check=False, capture=True)
                 lines.append(f"\n# {ns}: {shlex.join(command)}\n")
                 lines.append(completed.stdout or "")
@@ -536,9 +575,10 @@ def snapshot_state(state: dict[str, Any], output: Path) -> None:
     output.write_text("".join(lines), encoding="utf-8")
 
 
-def vary(state_path: Path) -> int:
+def vary(state_path: Path, path_index: int) -> int:
     state = read_state(state_path)
-    profile = profile_by_name(state["profile"])
+    profile = path_profiles(profile_by_name(state["profile"]))[path_index]
+    router_ns = state["paths"][path_index]["router_ns"]
     trace = profile.get("trace", [])
     if len(trace) <= 1:
         return 0
@@ -561,6 +601,7 @@ def vary(state_path: Path) -> int:
                     {
                         "event": "quicperf_path_variation_step",
                         "profile": profile["name"],
+                        "path": path_index,
                         "step_index": step_index,
                         "segment_profile": step.get("segment_profile", profile["name"]),
                         "segment_index": step.get("segment_index", 0),
@@ -578,7 +619,7 @@ def vary(state_path: Path) -> int:
                 ),
                 flush=True,
             )
-            apply_tc(dynamic_profile, state, int(step["downlink_bps"]), int(step["uplink_bps"]))
+            apply_tc(dynamic_profile, router_ns, int(step["downlink_bps"]), int(step["uplink_bps"]))
             time.sleep(sleep_seconds)
     return 0
 
@@ -622,7 +663,7 @@ def command_list(_args: argparse.Namespace) -> int:
 
 
 def command_vary(args: argparse.Namespace) -> int:
-    return vary(args.state)
+    return vary(args.state, args.path)
 
 
 def main() -> int:
@@ -656,6 +697,7 @@ def main() -> int:
 
     vary_parser = sub.add_parser("vary")
     vary_parser.add_argument("--state", type=Path, required=True)
+    vary_parser.add_argument("--path", type=int, default=0)
     vary_parser.set_defaults(func=command_vary)
 
     args = parser.parse_args()

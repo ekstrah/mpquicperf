@@ -199,7 +199,11 @@ Kalibera/Jones uncertainty framing https://arxiv.org/abs/2007.10899.
 is the packet-delivery path dimension. The default is `loopback`; namespace-backed
 profiles such as `dc-fabric-1ms`, `lte-good`, and `5g-sub6-good` run through a
 router namespace with `tc netem` shaping for RTT, jitter, loss, queue depth, and
-uplink/downlink rate. The runner starts the shaped path before the server and
+uplink/downlink rate. A profile named `A+B` (up to eight parts) gives one path
+per part: the client has an address per path, the server one address, and each
+path runs through its own router namespace shaped by its part, so the paths
+share no link and no queue. Its round trip is the largest of its paths' and
+its rate their sum, for the BDP window and the multipath settle gap. The runner starts the shaped path before the server and
 client start, so handshake, RTT estimation, ACK timing, PTO, congestion control,
 and loss recovery observe the simulated path directly.
 The namespace setup installs static IPv6 neighbor entries before shaping is

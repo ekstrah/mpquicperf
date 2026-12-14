@@ -54,21 +54,65 @@ class NetworkProfileTests(unittest.TestCase):
         self.assertEqual(plan["commands"], [])
         self.assertEqual(self.mod.bdp_window_bytes(profile), 0)
 
+    def commands_in(self, plan, namespace):
+        return [command[4:] for command in plan["commands"] if command[:4] == ["ip", "netns", "exec", namespace]]
+
     def test_namespace_plan_is_deterministic_and_shapes_both_directions(self):
         profile = self.mod.profile_by_name("lte-good")
         first = self.mod.plan_commands(profile, "unit")
         second = self.mod.plan_commands(profile, "unit")
-        self.assertEqual(first["names"], second["names"])
+        self.assertEqual(first, second)
 
         self.assertEqual(first["kind"], "namespace")
-        downlink = first["tc"]["downlink"]
-        uplink = first["tc"]["uplink"]
-        self.assertIn("qprc0", downlink)
-        self.assertIn("qprs0", uplink)
+        router_ns = first["names"]["paths"][0]["router_ns"]
+        downlink = self.mod.tc_replace_command(router_ns, "qprc0", profile, 50000000)
+        uplink = self.mod.tc_replace_command(router_ns, "qprs0", profile, 12000000)
         self.assertIn("50000000bit", downlink)
         self.assertIn("12000000bit", uplink)
-        self.assertTrue(first["static_neighbors"])
+        self.assertIn(downlink, first["commands"])
+        self.assertIn(uplink, first["commands"])
         self.assertGreaterEqual(self.mod.bdp_window_bytes(profile), 1024 * 1024)
+
+    def test_two_path_plan_shapes_each_path_in_its_own_router(self):
+        lte = self.mod.profile_by_name("lte-good")
+        nr = self.mod.profile_by_name("5g-sub6-good")
+        profile = self.mod.profile_by_name("lte-good+5g-sub6-good")
+        plan = self.mod.plan_commands(profile, "unit")
+        names = plan["names"]
+        paths = names["paths"]
+        self.assertEqual(len(paths), 2)
+        self.assertNotEqual(paths[0]["router_ns"], paths[1]["router_ns"])
+        self.assertEqual(names["client_address"], f"{paths[0]['client_address']},{paths[1]['client_address']}")
+
+        for path, path_profile in zip(paths, (lte, nr)):
+            shaping = [command for command in self.commands_in(plan, path["router_ns"]) if command[0] == "tc"]
+            self.assertEqual(shaping, [
+                self.mod.tc_replace_command(path["router_ns"], "qprc0", path_profile, int(path_profile["downlink_bps"]))[4:],
+                self.mod.tc_replace_command(path["router_ns"], "qprs0", path_profile, int(path_profile["uplink_bps"]))[4:],
+            ])
+
+        client = self.commands_in(plan, names["client_ns"])
+        routes = [command for command in client if command[:4] == ["ip", "-6", "route", "add"]]
+        self.assertTrue(routes)
+        # Only a socket bound to a path address reaches the server.
+        self.assertTrue(all("table" in command for command in routes))
+        for path in paths:
+            self.assertIn(["ip", "-6", "rule", "add", "from", f"{path['client_address']}/128",
+                           "table", path["table"], "pref", path["table"]], client)
+
+        server = self.commands_in(plan, names["server_ns"])
+        self.assertIn(["ip", "-6", "addr", "add", f"{names['server_address']}/128", "dev", "lo", "nodad"], server)
+        for path in paths:
+            self.assertIn(["ip", "-6", "route", "add", path["client_prefix"], "via", path["router_server_address"],
+                           "dev", path["server_if"], "src", names["server_address"]], server)
+
+        self.assertEqual(self.mod.rtt_us(profile), max(self.mod.rtt_us(lte), self.mod.rtt_us(nr)))
+        self.assertEqual(self.mod.max_rate_bps(profile), self.mod.max_rate_bps(lte) + self.mod.max_rate_bps(nr))
+
+    def test_multipath_profiles_refuse_loopback_and_too_many_paths(self):
+        for name in ("loopback+lte-good", "+".join(["lte-good"] * 9)):
+            with self.assertRaises(self.mod.NetworkPathError):
+                self.mod.profile_by_name(name)
 
     def test_mobile_profiles_have_capacity_traces(self):
         for name in ("lte-good", "lte-congested", "5g-sub6-good", "5g-mmwave-bursty"):

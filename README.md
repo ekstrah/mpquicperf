@@ -138,7 +138,9 @@ lower-is-better metrics they use the high tail.
 `QUICPERF_PATH_PROFILES` selects the delivery path and defaults to `loopback`.
 Namespace-backed WAN profiles run the client and server in separate network
 namespaces through a router namespace with `tc netem` delay, jitter, loss,
-queue, and rate shaping applied before the handshake:
+queue, and rate shaping applied before the handshake. A profile such as
+`lte-good+5g-sub6-good` gives one shaped path per part, each through its own
+router, for multipath runs:
 
 ```sh
 tools/quicperf_network_path.py list
