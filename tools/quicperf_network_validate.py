@@ -80,8 +80,10 @@ addr = sys.argv[1]
 port = int(sys.argv[2])
 nbytes = int(sys.argv[3])
 chunk = int(sys.argv[4])
+source = sys.argv[5]
 payload = b"\0" * chunk
 s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+s.bind((source, 0, 0, 0))
 s.connect((addr, port, 0, 0))
 left = nbytes
 start = time.monotonic()
@@ -168,12 +170,14 @@ port = int(sys.argv[2])
 duration = float(sys.argv[3])
 rate_bps = float(sys.argv[4])
 payload_bytes = int(sys.argv[5])
+source = sys.argv[6]
 payload_bytes = max(payload_bytes, 16)
 pps = max(rate_bps / (payload_bytes * 8), 1.0)
 count = max(int(duration * pps), 1)
 interval = 1.0 / pps
 sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
 sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16 * 1024 * 1024)
+sock.bind((source, 0, 0, 0))
 pad = b"\0" * (payload_bytes - 8)
 start = time.monotonic()
 next_send = start
@@ -280,6 +284,7 @@ def run_tcp_probe(
     receiver_ns: str | None,
     receiver_addr: str,
     sender_ns: str | None,
+    sender_addr: str,
     bytes_to_send: int,
     port: int,
     timeout: float,
@@ -287,7 +292,7 @@ def run_tcp_probe(
 ) -> ProbeResult:
     receiver = start_python(receiver_ns, TCP_RECEIVER, [receiver_addr, str(port)])
     ready = wait_ready(receiver)
-    sender = start_python(sender_ns, TCP_SENDER, [receiver_addr, str(port), str(bytes_to_send), str(262144)])
+    sender = start_python(sender_ns, TCP_SENDER, [receiver_addr, str(port), str(bytes_to_send), str(262144), sender_addr])
     sender_rc, sender_out, sender_err = collect_process(sender, timeout)
     receiver_rc, receiver_out, receiver_err = collect_process(receiver, timeout)
 
@@ -315,6 +320,7 @@ def run_udp_probe(
     receiver_ns: str | None,
     receiver_addr: str,
     sender_ns: str | None,
+    sender_addr: str,
     duration: float,
     rate_bps: float,
     payload_bytes: int,
@@ -324,7 +330,7 @@ def run_udp_probe(
 ) -> ProbeResult:
     receiver = start_python(receiver_ns, UDP_RECEIVER, [receiver_addr, str(port), str(duration), str(1.0)])
     ready = wait_ready(receiver)
-    sender = start_python(sender_ns, UDP_SENDER, [receiver_addr, str(port), str(duration), str(rate_bps), str(payload_bytes)])
+    sender = start_python(sender_ns, UDP_SENDER, [receiver_addr, str(port), str(duration), str(rate_bps), str(payload_bytes), sender_addr])
     sender_rc, sender_out, sender_err = collect_process(sender, timeout)
     receiver_rc, receiver_out, receiver_err = collect_process(receiver, timeout)
 
@@ -396,13 +402,14 @@ def parse_ping(output: str) -> dict[str, float | int | str]:
 def run_ping_probe(
     *,
     namespace: str | None,
+    source: str,
     address: str,
     count: int,
     interval: float,
     timeout: float,
     artifact_path: Path,
 ) -> ProbeResult:
-    command = [*ns_prefix(namespace), "ping", "-6", "-c", str(count), "-i", str(interval), "-W", "2", address]
+    command = [*ns_prefix(namespace), "ping", "-6", "-I", source, "-c", str(count), "-i", str(interval), "-W", "2", address]
     completed = run(command, timeout=timeout)
     output = (completed.stdout or "") + (completed.stderr or "")
     artifact_path.write_text(output, encoding="utf-8")
@@ -583,10 +590,9 @@ def qdisc_json(namespace: str, device: str) -> list[dict[str, Any]]:
     return json.loads(completed.stdout or "[]")
 
 
-def collect_qdisc_state(state: dict[str, Any]) -> dict[str, Any]:
-    if state["kind"] != "namespace":
+def collect_qdisc_state(router_ns: str | None) -> dict[str, Any]:
+    if router_ns is None:
         return {}
-    router_ns = state["router_ns"]
     return {
         "downlink": qdisc_json(router_ns, network_path.ROUTER_CLIENT_IFACE),
         "uplink": qdisc_json(router_ns, network_path.ROUTER_SERVER_IFACE),
@@ -874,18 +880,25 @@ def classify_profile(
     return "ok", []
 
 
-def profile_addresses(state: dict[str, Any]) -> tuple[str | None, str | None, str, str]:
+# Path i runs from client address i through router i to the one server address.
+def path_endpoints(state: dict[str, Any], index: int) -> dict[str, str | None]:
     if state["kind"] == "loopback":
-        return None, None, "::1", "::1"
-    return state["client_ns"], state["server_ns"], state["client_address"], state["server_address"]
+        return {"client_ns": None, "server_ns": None, "router_ns": None, "client_address": "::1", "server_address": "::1"}
+    path = state["paths"][index]
+    return {
+        "client_ns": state["client_ns"],
+        "server_ns": state["server_ns"],
+        "router_ns": path["router_ns"],
+        "client_address": path["client_address"],
+        "server_address": state["server_address"],
+    }
 
 
-def setup_profile(profile_name: str, run_id: str, profile_dir: Path, no_variation: bool) -> dict[str, Any]:
-    profile = network_path.profile_by_name(profile_name)
+def setup_profile(profile: dict[str, Any], run_id: str, profile_dir: Path, no_variation: bool) -> dict[str, Any]:
     state_path = profile_dir / "path.json"
     if profile["kind"] == "loopback":
         return network_path.loopback_state(profile, state_path)
-    return network_path.setup_namespace(profile, run_id, state_path, not no_variation)
+    return network_path.setup_namespace(profile, run_id, state_path, not no_variation, 1.0)
 
 
 def cleanup_profile(state: dict[str, Any]) -> None:
@@ -1005,22 +1018,48 @@ def resolve_profile_names(spec: str) -> list[str]:
     return spec.split()
 
 
-def validate_profile(profile_name: str, args: argparse.Namespace, run_id: str, base_port: int) -> dict[str, Any]:
+def validate_profile(profile_name: str, args: argparse.Namespace, run_id: str, base_port: int) -> list[dict[str, Any]]:
     profile_dir = args.out_dir / profile_name
     profile_dir.mkdir(parents=True, exist_ok=True)
     profile = network_path.profile_by_name(profile_name)
+    paths = network_path.path_profiles(profile)
+    state: dict[str, Any] | None = None
+    results = []
+    try:
+        state = setup_profile(profile, run_id, profile_dir, args.no_variation)
+        profile_dir.joinpath("state.json").write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+        network_path.snapshot_state(state, profile_dir / "snapshot-before.txt")
+        network_path.snapshot_state(state, profile_dir / "snapshot.txt")
+        # One path at a time, each with the checks of a single-path profile.
+        for index, path_profile in enumerate(paths):
+            label = profile_name if len(paths) == 1 else f"{profile_name}[{index}]"
+            path_dir = profile_dir if len(paths) == 1 else profile_dir / f"path{index}"
+            path_dir.mkdir(parents=True, exist_ok=True)
+            results.append(validate_path(label, path_profile, path_endpoints(state, index), args, base_port, path_dir))
+        network_path.snapshot_state(state, profile_dir / "snapshot-after.txt")
+    finally:
+        if state is not None:
+            cleanup_profile(state)
+    return results
+
+
+def validate_path(
+    label: str,
+    profile: dict[str, Any],
+    endpoints: dict[str, str | None],
+    args: argparse.Namespace,
+    base_port: int,
+    profile_dir: Path,
+) -> dict[str, Any]:
     profile_dir.joinpath("profile.json").write_text(json.dumps(profile, indent=2, sort_keys=True), encoding="utf-8")
     profile_dir.joinpath("expectations.json").write_text(json.dumps(profile_expectations(profile), indent=2, sort_keys=True), encoding="utf-8")
 
-    state: dict[str, Any] | None = None
     tcp_down: list[ProbeResult] = []
     tcp_up: list[ProbeResult] = []
     udp_down: list[ProbeResult] = []
     udp_up: list[ProbeResult] = []
     ping: ProbeResult | None = None
     expectations = profile_expectations(profile)
-    qdisc_before_validation: dict[str, Any] | None = None
-    qdisc_after_validation: dict[str, Any] | None = None
     tcp_down_bytes = choose_tcp_bytes(profile, expectations, "downlink", args)
     tcp_up_bytes = choose_tcp_bytes(profile, expectations, "uplink", args)
     udp_down_rate = choose_udp_rate(profile, "downlink", args.udp_rate_fraction, args.udp_min_bps, args.udp_max_bps)
@@ -1029,98 +1068,98 @@ def validate_profile(profile_name: str, args: argparse.Namespace, run_id: str, b
     udp_up_payload = choose_udp_payload_bytes(profile, "uplink", args.udp_seconds, args)
     ping_interval = choose_ping_interval(profile, args)
     profile_dir.joinpath("trace-audit.json").write_text(json.dumps(profile_trace_audit(profile), indent=2, sort_keys=True), encoding="utf-8")
-    try:
-        state = setup_profile(profile_name, run_id, profile_dir, args.no_variation)
-        profile_dir.joinpath("state.json").write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
-        qdisc_before = collect_qdisc_state(state)
-        profile_dir.joinpath("qdisc-before.json").write_text(json.dumps(qdisc_before, indent=2, sort_keys=True), encoding="utf-8")
-        qdisc_before_validation = validate_qdisc_snapshot(profile, qdisc_before)
-        profile_dir.joinpath("qdisc-before-validation.json").write_text(
-            json.dumps(qdisc_before_validation, indent=2, sort_keys=True), encoding="utf-8"
-        )
-        network_path.snapshot_state(state, profile_dir / "snapshot-before.txt")
-        network_path.snapshot_state(state, profile_dir / "snapshot.txt")
-        client_ns, server_ns, client_addr, server_addr = profile_addresses(state)
+    client_ns = endpoints["client_ns"]
+    server_ns = endpoints["server_ns"]
+    client_addr = str(endpoints["client_address"])
+    server_addr = str(endpoints["server_address"])
 
-        ping = run_ping_probe(
-            namespace=client_ns,
-            address=server_addr,
-            count=args.ping_count,
-            interval=ping_interval,
-            timeout=args.probe_timeout,
-            artifact_path=profile_dir / "ping.txt",
-        )
+    qdisc_before = collect_qdisc_state(endpoints["router_ns"])
+    profile_dir.joinpath("qdisc-before.json").write_text(json.dumps(qdisc_before, indent=2, sort_keys=True), encoding="utf-8")
+    qdisc_before_validation = validate_qdisc_snapshot(profile, qdisc_before)
+    profile_dir.joinpath("qdisc-before-validation.json").write_text(
+        json.dumps(qdisc_before_validation, indent=2, sort_keys=True), encoding="utf-8"
+    )
 
-        for sample in range(args.samples):
-            port = base_port + sample * 10
-            tcp_down.append(
-                run_tcp_probe(
-                    direction=f"downlink-{sample + 1}",
-                    receiver_ns=client_ns,
-                    receiver_addr=client_addr,
-                    sender_ns=server_ns,
-                    bytes_to_send=tcp_down_bytes,
-                    port=port,
-                    timeout=args.probe_timeout,
-                    artifact_dir=profile_dir,
-                )
+    ping = run_ping_probe(
+        namespace=client_ns,
+        source=client_addr,
+        address=server_addr,
+        count=args.ping_count,
+        interval=ping_interval,
+        timeout=args.probe_timeout,
+        artifact_path=profile_dir / "ping.txt",
+    )
+
+    for sample in range(args.samples):
+        port = base_port + sample * 10
+        tcp_down.append(
+            run_tcp_probe(
+                direction=f"downlink-{sample + 1}",
+                receiver_ns=client_ns,
+                receiver_addr=client_addr,
+                sender_ns=server_ns,
+                sender_addr=server_addr,
+                bytes_to_send=tcp_down_bytes,
+                port=port,
+                timeout=args.probe_timeout,
+                artifact_dir=profile_dir,
             )
-            tcp_up.append(
-                run_tcp_probe(
-                    direction=f"uplink-{sample + 1}",
-                    receiver_ns=server_ns,
-                    receiver_addr=server_addr,
-                    sender_ns=client_ns,
-                    bytes_to_send=tcp_up_bytes,
-                    port=port + 1,
-                    timeout=args.probe_timeout,
-                    artifact_dir=profile_dir,
-                )
-            )
-            udp_down.append(
-                run_udp_probe(
-                    direction=f"downlink-{sample + 1}",
-                    receiver_ns=client_ns,
-                    receiver_addr=client_addr,
-                    sender_ns=server_ns,
-                    duration=args.udp_seconds,
-                    rate_bps=udp_down_rate,
-                    payload_bytes=udp_down_payload,
-                    port=port + 2,
-                    timeout=args.probe_timeout,
-                    artifact_dir=profile_dir,
-                )
-            )
-            udp_up.append(
-                run_udp_probe(
-                    direction=f"uplink-{sample + 1}",
-                    receiver_ns=server_ns,
-                    receiver_addr=server_addr,
-                    sender_ns=client_ns,
-                    duration=args.udp_seconds,
-                    rate_bps=udp_up_rate,
-                    payload_bytes=udp_up_payload,
-                    port=port + 3,
-                    timeout=args.probe_timeout,
-                    artifact_dir=profile_dir,
-                )
-            )
-        qdisc_after = collect_qdisc_state(state)
-        profile_dir.joinpath("qdisc-after.json").write_text(json.dumps(qdisc_after, indent=2, sort_keys=True), encoding="utf-8")
-        qdisc_after_validation = validate_qdisc_snapshot(profile, qdisc_after)
-        profile_dir.joinpath("qdisc-after-validation.json").write_text(
-            json.dumps(qdisc_after_validation, indent=2, sort_keys=True), encoding="utf-8"
         )
-        network_path.snapshot_state(state, profile_dir / "snapshot-after.txt")
-    finally:
-        if state is not None:
-            cleanup_profile(state)
+        tcp_up.append(
+            run_tcp_probe(
+                direction=f"uplink-{sample + 1}",
+                receiver_ns=server_ns,
+                receiver_addr=server_addr,
+                sender_ns=client_ns,
+                sender_addr=client_addr,
+                bytes_to_send=tcp_up_bytes,
+                port=port + 1,
+                timeout=args.probe_timeout,
+                artifact_dir=profile_dir,
+            )
+        )
+        udp_down.append(
+            run_udp_probe(
+                direction=f"downlink-{sample + 1}",
+                receiver_ns=client_ns,
+                receiver_addr=client_addr,
+                sender_ns=server_ns,
+                sender_addr=server_addr,
+                duration=args.udp_seconds,
+                rate_bps=udp_down_rate,
+                payload_bytes=udp_down_payload,
+                port=port + 2,
+                timeout=args.probe_timeout,
+                artifact_dir=profile_dir,
+            )
+        )
+        udp_up.append(
+            run_udp_probe(
+                direction=f"uplink-{sample + 1}",
+                receiver_ns=server_ns,
+                receiver_addr=server_addr,
+                sender_ns=client_ns,
+                sender_addr=client_addr,
+                duration=args.udp_seconds,
+                rate_bps=udp_up_rate,
+                payload_bytes=udp_up_payload,
+                port=port + 3,
+                timeout=args.probe_timeout,
+                artifact_dir=profile_dir,
+            )
+        )
+    qdisc_after = collect_qdisc_state(endpoints["router_ns"])
+    profile_dir.joinpath("qdisc-after.json").write_text(json.dumps(qdisc_after, indent=2, sort_keys=True), encoding="utf-8")
+    qdisc_after_validation = validate_qdisc_snapshot(profile, qdisc_after)
+    profile_dir.joinpath("qdisc-after-validation.json").write_text(
+        json.dumps(qdisc_after_validation, indent=2, sort_keys=True), encoding="utf-8"
+    )
 
     status, reasons = classify_profile(
         profile, expectations, qdisc_before_validation, qdisc_after_validation, ping, tcp_down, tcp_up, udp_down, udp_up
     )
     result = {
-        "profile": profile_name,
+        "profile": label,
         "status": status,
         "reasons": reasons,
         "expectations": expectations,
@@ -1314,12 +1353,12 @@ def main() -> int:
     for index, profile in enumerate(profiles):
         run_id = f"validate-{profile}-{int(time.time())}-{os.getpid()}-{index}"
         print(f"quicperf_network_validation_profile profile={profile} status=started", flush=True)
-        result = validate_profile(profile, args, run_id, args.base_port + index * 100)
-        results.append(result)
-        print(
-            f"quicperf_network_validation_profile profile={profile} status={result['status']} reasons={','.join(result['reasons'])}",
-            flush=True,
-        )
+        for result in validate_profile(profile, args, run_id, args.base_port + index * 100):
+            results.append(result)
+            print(
+                f"quicperf_network_validation_profile profile={result['profile']} status={result['status']} reasons={','.join(result['reasons'])}",
+                flush=True,
+            )
 
     write_summary(args.out_dir / "summary.tsv", results)
     (args.out_dir / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True), encoding="utf-8")

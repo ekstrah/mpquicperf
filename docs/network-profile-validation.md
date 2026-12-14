@@ -11,6 +11,11 @@ replicate application-visible path dynamics: RTT, jitter, loss, bottleneck rate,
 rate variation, queue depth, and BDP. They are not a full LTE/5G radio access
 network, scheduler, HARQ, RLC, or carrier-core emulator.
 
+That run predates the multipath topology (`2eae181`): the server address now
+sits on `lo`, the client reaches it only from a path address, and MAC addresses
+are fixed. The shaping commands are unchanged, but the profiles must pass the
+gate again before results on the new topology are published.
+
 ## Validation Gate
 
 Run this gate before using non-loopback profiles for a publication matrix:
@@ -32,6 +37,11 @@ Each run writes `.run/network-profile-validation-<utc>/` with:
 - per-profile `qdisc-before.json`, `qdisc-after.json`, and qdisc validation JSON
 - `snapshot-before.txt`, `snapshot-after.txt`, and compatibility `snapshot.txt`
 - raw `ping.txt`, TCP sender/receiver logs, and UDP sender/receiver logs
+
+A profile `A+B` is validated one path at a time, with the checks of a
+single-path profile: each path's probes are bound to its client address, its
+qdiscs are read from its own router, its results are reported as `A+B[i]`, and
+its files are in `path<i>/`.
 
 Promotion criteria:
 

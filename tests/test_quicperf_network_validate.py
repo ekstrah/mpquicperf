@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
+import argparse
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,6 +175,49 @@ rtt min/avg/max/mdev = 30.100/45.250/80.500/9.125 ms
         }
         result = self.mod.validate_qdisc_snapshot(profile, qdisc)
         self.assertEqual(result["status"], "ok")
+
+    def test_each_path_is_probed_from_its_own_address_through_its_own_router(self):
+        mod = self.mod
+        profile = mod.network_path.profile_by_name("lte-good+5g-sub6-good")
+        names = mod.network_path.namespace_names(profile, "unit")
+        state = {**names, "kind": "namespace"}
+        probes = []
+
+        def probe(kind):
+            def run(**kwargs):
+                probes.append((kind, kwargs))
+                return mod.ProbeResult("ok", {"loss_percent": 0.0}, "", "")
+            return run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args = argparse.Namespace(
+                out_dir=Path(tmp), no_variation=True, samples=1, ping_count=1, ping_interval=0.02,
+                tcp_bytes=1000, tcp_target_seconds=1.0, tcp_min_bytes=1, tcp_max_bytes=1000,
+                udp_seconds=1.0, udp_rate_fraction=0.25, udp_min_bps=1000, udp_max_bps=1000000,
+                udp_payload_bytes=1200, probe_timeout=1.0,
+            )
+            with mock.patch.object(mod, "setup_profile", return_value=state), \
+                    mock.patch.object(mod, "cleanup_profile") as cleanup, \
+                    mock.patch.object(mod.network_path, "snapshot_state"), \
+                    mock.patch.object(mod, "collect_qdisc_state", side_effect=lambda router_ns: {"router": router_ns}), \
+                    mock.patch.object(mod, "run_ping_probe", side_effect=probe("ping")), \
+                    mock.patch.object(mod, "run_tcp_probe", side_effect=probe("tcp")), \
+                    mock.patch.object(mod, "run_udp_probe", side_effect=probe("udp")):
+                results = mod.validate_profile("lte-good+5g-sub6-good", args, "unit", 42000)
+
+        cleanup.assert_called_once_with(state)
+        self.assertEqual([result["profile"] for result in results],
+                         ["lte-good+5g-sub6-good[0]", "lte-good+5g-sub6-good[1]"])
+        self.assertEqual(len(probes), 10)
+        server = names["server_address"]
+        for path, path_probes in zip(names["paths"], (probes[:5], probes[5:])):
+            client = path["client_address"]
+            for kind, kwargs in path_probes:
+                if kind == "ping":
+                    self.assertEqual((kwargs["source"], kwargs["address"]), (client, server))
+                else:
+                    self.assertIn((kwargs["sender_addr"], kwargs["receiver_addr"]), {(client, server), (server, client)})
+                    self.assertEqual(kwargs["receiver_ns"] == names["client_ns"], kwargs["receiver_addr"] == client)
 
 
 if __name__ == "__main__":
