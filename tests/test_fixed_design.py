@@ -337,6 +337,35 @@ class FixedDesignTests(unittest.TestCase):
         self.assertEqual(first_files[0]["path"], "perf.cpp")
         self.assertEqual(second_files[0]["path"], "perf.cpp")
 
+    def test_scout_cache_fingerprint_changes_with_path_shaping(self):
+        scope = scout_cache_scope(
+            binaries=["picoperf"],
+            scenarios=["download"],
+            networks=["syscall"],
+            path_profiles=["lte-good"],
+            grid=[1],
+            samples=3,
+            loopback_duration_ms=1000,
+            impaired_duration_ms=2000,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "profiles" / "network").mkdir(parents=True)
+            (root / "tools").mkdir()
+            profile = root / "profiles" / "network" / "wan-profiles.json"
+            setup = root / "tools" / "quicperf_network_path.py"
+            profile.write_text("one\n", encoding="utf-8")
+            setup.write_text("one\n", encoding="utf-8")
+            first, _ = benchmark_fingerprint(root, scope)
+            profile.write_text("two\n", encoding="utf-8")
+            second, _ = benchmark_fingerprint(root, scope)
+            setup.write_text("two\n", encoding="utf-8")
+            third, files = benchmark_fingerprint(root, scope)
+
+        self.assertEqual(len({first, second, third}), 3)
+        self.assertEqual([record["path"] for record in files],
+                         ["profiles/network/wan-profiles.json", "tools/quicperf_network_path.py"])
+
     def test_scout_cache_scope_separates_path_settings(self):
         def scope(**multipath):
             return scout_cache_scope(

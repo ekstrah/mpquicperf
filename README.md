@@ -229,8 +229,8 @@ with an inconclusive/noisy status; infrastructure failures remain failed.
 
 A successful scout is cached under `profiles/fixed-design/default-scout/` with a
 benchmark-relevant fingerprint. Later runs reuse that plan by default and rerun
-scout only when dependency pins, benchmark-touching harness code, or the scout
-scope changes. Force a refresh with `QUICPERF_SCOUT_CACHE_MODE=refresh`.
+scout only when dependency pins, benchmark-touching harness code, the path
+setup and its profiles, or the scout scope changes. Force a refresh with `QUICPERF_SCOUT_CACHE_MODE=refresh`.
 
 Important artifacts:
 

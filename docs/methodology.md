@@ -100,8 +100,9 @@ The publication protocol separates planning from measurement:
 - scout selection: choose the lowest thread count within 2% of the scout best
   where the next grid point improves by less than 2%
 - successful scout output is cached as the default plan with a fingerprint of
-  dependency pins, benchmark-touching harness code, and scout scope; the scout is
-  regenerated only when that fingerprint changes or refresh is forced
+  dependency pins, benchmark-touching harness code, the path setup and its
+  profiles, and scout scope; the scout is regenerated only when that
+  fingerprint changes or refresh is forced
 - `benchmark-plan.tsv` declares mode, duration/work, samples, warmup, blocks,
   client threads, and timeout before publication starts
 - publication uses 20 measured samples, 1 warmup, and 5 randomized blocks by
@@ -279,8 +280,8 @@ Default flow:
 - bounded scout writes `saturation-scout.tsv`
 - fixed plan writes `benchmark-plan.tsv`
 - successful scout output is cached with a benchmark-relevant fingerprint and
-  reused until dependency pins, benchmark-touching harness code, or scout scope
-  changes
+  reused until dependency pins, benchmark-touching harness code, the path setup
+  and its profiles, or scout scope changes
 - one unmeasured warmup per row by default
 - 20 measured publication samples per selected row
 - 5 randomized blocks, 4 measured samples per row per block
