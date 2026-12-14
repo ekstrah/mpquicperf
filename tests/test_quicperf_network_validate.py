@@ -176,6 +176,20 @@ rtt min/avg/max/mdev = 30.100/45.250/80.500/9.125 ms
         result = self.mod.validate_qdisc_snapshot(profile, qdisc)
         self.assertEqual(result["status"], "ok")
 
+    def test_idle_host_gate_finds_this_repository_benchmarks(self):
+        ps_output = "\n".join([
+            "    PID    PPID    PGID STAT     ELAPSED CMD",
+            "    100       1     100 S          01:00 bash tools/run-benchmarks.sh",
+            "    101     100     100 S          00:10 taskset -c 2 /home/u/mpquicperf/build/bin/picoperf server syscall loopback download",
+            "    102     100     100 S          00:10 ip netns exec qpc-1 build/bin/noqperf client iouring loopback download",
+            "    103       1     103 S          00:30 python3 tools/run-adaptive-publication-suite.py",
+            "    104       1     104 S          00:30 perf record -g",
+            "    105       1     105 S          00:30 python3 tools/quicperf_network_validate.py --require-idle-host",
+            "    106       1     106 S          00:30 vim notes-about-picoperf.txt",
+        ])
+        found = [line.split()[0] for line in self.mod.benchmark_process_lines(ps_output, 105)]
+        self.assertEqual(found, ["100", "101", "102", "103"])
+
     def test_each_path_is_probed_from_its_own_address_through_its_own_router(self):
         mod = self.mod
         profile = mod.network_path.profile_by_name("lte-good+5g-sub6-good")

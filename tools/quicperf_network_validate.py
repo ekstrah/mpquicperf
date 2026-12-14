@@ -946,22 +946,37 @@ def choose_ping_interval(profile: dict[str, Any], args: argparse.Namespace) -> f
     return max(float(args.ping_interval), serialization_interval * 1.25)
 
 
-def active_benchmark_processes() -> list[str]:
-    completed = run(["ps", "-eo", "pid,ppid,pgid,stat,etime,cmd"])
-    current = os.getpid()
+BENCHMARK_PROGRAMS = {
+    "picoperf",
+    "noqperf",
+    "xquicperf",
+    "tquicperf",
+    "tcpperf",
+    "run-benchmarks.sh",
+    "run-publication-suite.py",
+    "run-adaptive-publication-suite.py",
+    "run-fixed-publication-suite.py",
+    "run-saturation-scout.py",
+    "run-saturation-sweep.py",
+}
+
+
+# Any word of the command line, so a binary started through taskset or
+# ip netns exec, or a script started through its interpreter, still counts.
+def benchmark_process_lines(ps_output: str, current_pid: int) -> list[str]:
     bad = []
-    needles = (
-        "/root/quicperf/build/bin/",
-        "/root/quicperf/tools/run-benchmarks.sh",
-        "run-adaptive-publication-suite.py",
-        "build-picoperf-wan/bin/",
-    )
-    for line in completed.stdout.splitlines():
-        if str(current) in line and "quicperf_network_validate.py" in line:
+    for line in ps_output.splitlines()[1:]:
+        fields = line.split(None, 5)
+        if len(fields) < 6 or fields[0] == str(current_pid):
             continue
-        if any(needle in line for needle in needles):
+        if any(Path(word).name in BENCHMARK_PROGRAMS for word in fields[5].split()):
             bad.append(line)
     return bad
+
+
+def active_benchmark_processes() -> list[str]:
+    completed = run(["ps", "-eo", "pid,ppid,pgid,stat,etime,cmd"])
+    return benchmark_process_lines(completed.stdout, os.getpid())
 
 
 def host_preflight_snapshot(out_dir: Path) -> dict[str, Any]:
