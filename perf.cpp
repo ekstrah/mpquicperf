@@ -27,7 +27,8 @@ static const char *tls_key;
 static const char *tls_chain;
 static struct in6_addr serverAddress = {};
 static struct in6_addr localAddress = {};
-// One per path: a multihomed client binds path i to its address i.
+// One per path: path i's socket binds address i. A server has one address,
+// repeated for every path.
 static std::vector<struct in6_addr> pathLocalAddresses;
 
 #include "perf.services.h"

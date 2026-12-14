@@ -20,7 +20,10 @@ are in `docs/multipath-decisions.md`, per-library support in
   scenarios on several paths; `connect`, `resumed_connect`,
   `zero_rtt_reqresp` and `idle_footprint` stay single-path.
 - **Phase 4: done** for all four libraries on loopback, not only picoquic.
-- **Phase 5: next.** Not started.
+- **Phase 5: in progress.** Per-path client addresses, `A+B` path profiles with
+  a router per path, per-path validation, and the runner checks are done
+  (`3d996ab` to `49eb674`). Open: the GSO check, validating both paths, and the
+  first experiment, all of which need root.
 - **Phase 6:** step 18 has multipath upload; failover and the scheduler
   comparison are open. Steps 19 and 20 are done.
 - **Phase 7:** step 21 is partly done (the multipath paragraphs in
