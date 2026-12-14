@@ -268,6 +268,27 @@ if(BUILD_TESTING)
     set_tests_properties(multipath_zero_paths_picoperf PROPERTIES TIMEOUT 10
       ENVIRONMENT "QUICPERF_PATHS=0"
       PASS_REGULAR_EXPRESSION "QUICPERF_PATHS must be in \\[1, 8\\]")
+    # The client binds 1 address or one per path; the server has 1.
+    foreach(QUICPERF_ADDRESS_CASE IN ITEMS
+        "client|QUICPERF_LOCAL_ADDRESS=::1,::1,::1|3 and 1"
+        "server|QUICPERF_LOCAL_ADDRESS=::1,::1|1 and 2"
+        "server|QUICPERF_REMOTE_ADDRESS=::1,::1,::1|3 and 1")
+      string(REPLACE "|" ";" QUICPERF_ADDRESS_CASE "${QUICPERF_ADDRESS_CASE}")
+      list(GET QUICPERF_ADDRESS_CASE 0 QUICPERF_ADDRESS_ROLE)
+      list(GET QUICPERF_ADDRESS_CASE 1 QUICPERF_ADDRESS_SETTING)
+      list(GET QUICPERF_ADDRESS_CASE 2 QUICPERF_ADDRESS_COUNTS)
+      string(REGEX REPLACE "[^a-zA-Z0-9]+" "_" QUICPERF_ADDRESS_NAME "${QUICPERF_ADDRESS_ROLE}_${QUICPERF_ADDRESS_SETTING}")
+      add_test(NAME multipath_address_count_${QUICPERF_ADDRESS_NAME} COMMAND picoperf ${QUICPERF_ADDRESS_ROLE} syscall loopback download
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(multipath_address_count_${QUICPERF_ADDRESS_NAME} PROPERTIES TIMEOUT 10
+        ENVIRONMENT "QUICPERF_PATHS=2;${QUICPERF_ADDRESS_SETTING}"
+        PASS_REGULAR_EXPRESSION "the client needs 1 or QUICPERF_PATHS addresses and the server 1, not ${QUICPERF_ADDRESS_COUNTS}")
+    endforeach()
+    add_test(NAME multipath_bdp_seed_picoperf COMMAND picoperf server syscall loopback download
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(multipath_bdp_seed_picoperf PROPERTIES TIMEOUT 10
+      ENVIRONMENT "QUICPERF_PATHS=2;QUICPERF_PICOQUIC_BDP_SEED=1"
+      PASS_REGULAR_EXPRESSION "QUICPERF_PICOQUIC_BDP_SEED needs QUICPERF_PATHS=1")
   endif()
   # The udp_gro label reports QUICPERF_UDP_GRO, independently of QUICPERF_UDP_GSO.
   foreach(QUICPERF_LABEL_TARGET IN ITEMS picoperf noqperf tquicperf xquicperf)

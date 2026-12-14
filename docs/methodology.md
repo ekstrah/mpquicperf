@@ -119,7 +119,10 @@ to keep one process sample from becoming a lifecycle-churn stress test.
 
 `QUICPERF_PATHS=N` (N from 2 to 8, on both client and server) runs a scenario
 over multipath: the client binds one UDP socket per path, and the adapter opens
-the extra paths before the measured window. Each client thread keeps its
+the extra paths before the measured window. The client's
+`QUICPERF_LOCAL_ADDRESS`, and the server's `QUICPERF_REMOTE_ADDRESS`, give
+either one address for every path or a comma-separated address per path; the
+server has one address. Each client thread keeps its
 connection running while it waits for the other threads, then runs it until no
 packet has crossed a client socket for `QUICPERF_MULTIPATH_SETTLE_MS` (30 ms
 by default, longer than the usual 25 ms ACK delay) or two path round trips,
@@ -225,9 +228,10 @@ default must not favor one library. Upstream quicperf enables it under
 `path-auto`. `QUICPERF_PICOQUIC_BDP_SEED=1` enables the path-derived seed on
 non-loopback profiles that have RTT and rate metadata, for picoquic-only A/B
 runs; it is then applied immediately to the sender unless
-`QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE=0`. This is a policy for known simulated
-paths, not an assertion that an unknown fresh Internet path can safely start at
-that window. Picoquic packet-train mode and the BDP transport extension are
+`QUICPERF_PICOQUIC_BDP_SEED_IMMEDIATE=0`. It needs `QUICPERF_PATHS=1`: with
+more paths it would give path 0 the window of all paths. This is a policy for
+known simulated paths, not an assertion that an unknown fresh Internet path can
+safely start at that window. Picoquic packet-train mode and the BDP transport extension are
 controlled by `QUICPERF_PICOQUIC_PACKET_TRAIN` and
 `QUICPERF_PICOQUIC_BDP_FRAME`. The shared picoquic transfer includes a
 one-byte app completion exchange after payload delivery so impaired-path rows

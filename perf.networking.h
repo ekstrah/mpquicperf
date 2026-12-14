@@ -560,6 +560,17 @@ struct NetworkPathEndpoint {
   uint16_t port;
 };
 
+// One endpoint per address, each on an ephemeral port.
+static inline std::vector<NetworkPathEndpoint> networkPathEndpoints(const std::vector<struct in6_addr>& addresses)
+{
+  std::vector<NetworkPathEndpoint> endpoints;
+  for (const struct in6_addr& address : addresses)
+  {
+    endpoints.push_back(NetworkPathEndpoint{address, 0});
+  }
+  return endpoints;
+}
+
 template <Mode mode>
 class NetworkHub {
 private:

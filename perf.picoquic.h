@@ -2251,7 +2251,7 @@ public:
         fprintf(stderr, "picoquic: QUICPERF_PATHS > 1 needs ephemeral client ports\n");
         exit(2);
       }
-      networkHub = new NetworkHub<mode>(std::vector<NetworkPathEndpoint>(benchmarkPathCount, NetworkPathEndpoint{localAddress, 0}));
+      networkHub = new NetworkHub<mode>(networkPathEndpoints(pathLocalAddresses));
     }
     else
     {

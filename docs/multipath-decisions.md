@@ -62,6 +62,16 @@ instead of deleting it.
   queue when the client closes; the server's counters are not published, so a
   close is enough. A server acknowledgement in the protocol was the
   alternative (2026-12-13, `9803e1b`).
+- **Shaped paths use a multihomed client.** Each path has its own client
+  address and its own router namespace, shaped like the validated single path;
+  the server keeps one address. This is the usual deployment, one host on two
+  networks and one server; the paths share no link and no queue, and noq's
+  single server address still holds. A server address per path was rejected:
+  every adapter would need per-path server addresses (2026-12-14). The
+  client's `QUICPERF_LOCAL_ADDRESS` and the server's `QUICPERF_REMOTE_ADDRESS`
+  take one address or one per path, and other counts stop the run.
+  Picoquic's BDP seed is refused with more than one path, because it would
+  give path 0 the window of all paths.
 
 ## Results and statistics
 

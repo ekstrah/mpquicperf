@@ -2877,7 +2877,7 @@ public:
     std::fill(buffer.begin(), buffer.end(), 0x7);
     if (benchmarkPathCount > 1)
     {
-      std::vector<NetworkPathEndpoint> endpoints(benchmarkPathCount, NetworkPathEndpoint{localAddress, 0});
+      std::vector<NetworkPathEndpoint> endpoints = networkPathEndpoints(pathLocalAddresses);
       if constexpr (mode & Mode::server)
       {
         for (uint32_t path = 0; path < benchmarkPathCount; ++path)

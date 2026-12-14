@@ -14,6 +14,7 @@
 #include <linux/seccomp.h>
 #include <dirent.h>
 #include <functional>
+#include <string>
 #include <string_view>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
@@ -26,6 +27,8 @@ static const char *tls_key;
 static const char *tls_chain;
 static struct in6_addr serverAddress = {};
 static struct in6_addr localAddress = {};
+// One per path: a multihomed client binds path i to its address i.
+static std::vector<struct in6_addr> pathLocalAddresses;
 
 #include "perf.services.h"
 
@@ -385,6 +388,24 @@ static bool parseBenchmarkAddress(const char *value, struct in6_addr& address)
   return inet_pton(AF_INET6, value, &address) == 1;
 }
 
+static bool parseBenchmarkAddressList(std::string_view text, std::vector<struct in6_addr>& addresses)
+{
+  bool ok = true;
+  bool more = true;
+  addresses.clear();
+  while (ok && more)
+  {
+    const size_t comma = text.find(',');
+    const std::string item(text.substr(0, comma));
+    struct in6_addr address = {};
+    ok = parseBenchmarkAddress(item.c_str(), address);
+    addresses.push_back(address);
+    more = comma != std::string_view::npos;
+    text.remove_prefix(more ? comma + 1 : text.size());
+  }
+  return ok;
+}
+
 static uint64_t benchmarkBdpWindowBytes(void)
 {
   if (benchmarkPathRttUs == 0 || benchmarkPathMaxRateBps == 0)
@@ -486,6 +507,12 @@ static void configureBenchmarkScenarioProfile(void)
     exit(2);
   }
   benchmarkPathCount = static_cast<uint32_t>(pathCount);
+  if (benchmarkPicoquicBdpSeedMode && benchmarkPathCount > 1)
+  {
+    // The seed would give path 0 the window of all paths.
+    fprintf(stderr, "QUICPERF_PICOQUIC_BDP_SEED needs QUICPERF_PATHS=1\n");
+    exit(2);
+  }
   // The 30 ms default outlasts the usual 25 ms ACK delay; a shaped path also
   // needs two of its round trips.
   // envU64() maps 0 to its fallback, and 0 is a valid gap here.
@@ -838,16 +865,29 @@ int main(int argc, char *argv[])
 
   const char *localAddressText = envString("QUICPERF_LOCAL_ADDRESS", argv[3]);
   const char *remoteAddressText = envString("QUICPERF_REMOTE_ADDRESS", argv[3]);
-  if (!parseBenchmarkAddress(localAddressText, localAddress))
+  std::vector<struct in6_addr> remoteAddresses;
+  if (!parseBenchmarkAddressList(localAddressText, pathLocalAddresses))
   {
     fprintf(stderr, "invalid local IPv6 address: %s\n", localAddressText);
     return 2;
   }
-  if (!parseBenchmarkAddress(remoteAddressText, serverAddress))
+  if (!parseBenchmarkAddressList(remoteAddressText, remoteAddresses))
   {
     fprintf(stderr, "invalid remote IPv6 address: %s\n", remoteAddressText);
     return 2;
   }
+  // The client may have an address per path; the server has one.
+  const size_t clientAddressCount = role == "server" ? remoteAddresses.size() : pathLocalAddresses.size();
+  const size_t serverAddressCount = role == "server" ? pathLocalAddresses.size() : remoteAddresses.size();
+  if (serverAddressCount != 1 || (clientAddressCount != 1 && clientAddressCount != benchmarkPathCount))
+  {
+    fprintf(stderr, "the client needs 1 or QUICPERF_PATHS addresses and the server 1, not %zu and %zu\n",
+            clientAddressCount, serverAddressCount);
+    return 2;
+  }
+  localAddress = pathLocalAddresses[0];
+  serverAddress = remoteAddresses[0];
+  pathLocalAddresses.resize(benchmarkPathCount, localAddress);
 
   if (role == "server")
   {
