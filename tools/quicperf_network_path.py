@@ -391,7 +391,6 @@ def setup_commands(profile: dict[str, Any], names: dict[str, Any]) -> list[list[
         commands += [
             ["ip", "netns", "add", router_ns],
             in_ns(router_ns, "ip", "link", "set", "lo", "up"),
-            in_ns(router_ns, "sysctl", "-q", "-w", "net.ipv6.conf.all.forwarding=1"),
             ["ip", "link", "add", path["client_host_if"], "address", client_mac, "type", "veth",
              "peer", "name", path["router_client_host_if"], "address", router_client_mac],
             ["ip", "link", "add", path["server_host_if"], "address", server_mac, "type", "veth",
@@ -412,6 +411,7 @@ def setup_commands(profile: dict[str, Any], names: dict[str, Any]) -> list[list[
             in_ns(router_ns, "ip", "link", "set", ROUTER_CLIENT_IFACE, "up"),
             in_ns(server_ns, "ip", "link", "set", path["server_if"], "up"),
             in_ns(router_ns, "ip", "link", "set", ROUTER_SERVER_IFACE, "up"),
+            in_ns(router_ns, "sysctl", "-q", "-w", "net.ipv6.conf.all.forwarding=1"),
             in_ns(client_ns, "ip", "-6", "neigh", "replace", path["router_client_address"], "lladdr", router_client_mac,
                   "dev", path["client_if"], "nud", "permanent"),
             in_ns(router_ns, "ip", "-6", "neigh", "replace", path["client_address"], "lladdr", client_mac,
@@ -491,6 +491,7 @@ def setup_namespace(profile: dict[str, Any], run_id: str, state_path: Path, star
         raise NetworkPathError("namespace path profiles require root or CAP_NET_ADMIN")
     names = namespace_names(profile, run_id)
     cleanup_state({**names, "kind": "namespace"}, quiet=True)
+    variation_pids: list[int] = []
     try:
         for command in setup_commands(profile, names):
             run(command)
@@ -506,7 +507,7 @@ def setup_namespace(profile: dict[str, Any], run_id: str, state_path: Path, star
             "bdp_window_bytes": bdp_window_bytes(profile),
             "trace_time_scale": trace_time_scale,
             "state_path": str(state_path),
-            "variation_pids": [],
+            "variation_pids": variation_pids,
         }
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
@@ -514,18 +515,18 @@ def setup_namespace(profile: dict[str, Any], run_id: str, state_path: Path, star
         for index, path in enumerate(paths):
             if not start_variation or len(path.get("trace", [])) <= 1:
                 continue
-            log = state_path.with_suffix(f".variation{index}.log").open("ab")
-            proc = subprocess.Popen(
-                [sys.executable, str(Path(__file__).resolve()), "vary", "--state", str(state_path), "--path", str(index)],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-            state["variation_pids"].append(proc.pid)
+            with state_path.with_suffix(f".variation{index}.log").open("ab") as log:
+                proc = subprocess.Popen(
+                    [sys.executable, str(Path(__file__).resolve()), "vary", "--state", str(state_path), "--path", str(index)],
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+            variation_pids.append(proc.pid)
         state_path.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
         return state
     except Exception:
-        cleanup_state({**names, "kind": "namespace"}, quiet=True)
+        cleanup_state({**names, "kind": "namespace", "variation_pids": variation_pids}, quiet=True)
         raise
 
 

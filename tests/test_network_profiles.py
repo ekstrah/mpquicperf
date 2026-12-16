@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import importlib.util
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 
@@ -90,6 +92,11 @@ class NetworkProfileTests(unittest.TestCase):
                 self.mod.tc_replace_command(path["router_ns"], "qprc0", path_profile, int(path_profile["downlink_bps"]))[4:],
                 self.mod.tc_replace_command(path["router_ns"], "qprs0", path_profile, int(path_profile["uplink_bps"]))[4:],
             ])
+            # Forwarding is set once the router's interfaces are in place and up.
+            router = self.commands_in(plan, path["router_ns"])
+            forwarding = router.index(["sysctl", "-q", "-w", "net.ipv6.conf.all.forwarding=1"])
+            self.assertGreater(forwarding, router.index(["ip", "link", "set", "qprc0", "up"]))
+            self.assertGreater(forwarding, router.index(["ip", "link", "set", "qprs0", "up"]))
 
         client = self.commands_in(plan, names["client_ns"])
         routes = [command for command in client if command[:4] == ["ip", "-6", "route", "add"]]
@@ -108,6 +115,18 @@ class NetworkProfileTests(unittest.TestCase):
 
         self.assertEqual(self.mod.rtt_us(profile), max(self.mod.rtt_us(lte), self.mod.rtt_us(nr)))
         self.assertEqual(self.mod.max_rate_bps(profile), self.mod.max_rate_bps(lte) + self.mod.max_rate_bps(nr))
+
+    def test_failed_setup_stops_the_variation_processes_it_started(self):
+        profile = self.mod.profile_by_name("lte-good+lte-good")
+        started = mock.Mock(pid=4242)
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(self.mod.os, "geteuid", return_value=0), \
+                mock.patch.object(self.mod, "run"), \
+                mock.patch.object(self.mod.subprocess, "Popen", side_effect=[started, OSError("no fork")]), \
+                mock.patch.object(self.mod, "cleanup_state") as cleanup:
+            with self.assertRaises(OSError):
+                self.mod.setup_namespace(profile, "unit", Path(directory) / "state.json", True, 1.0)
+        self.assertEqual(cleanup.call_args.args[0]["variation_pids"], [4242])
 
     def test_multipath_profiles_refuse_loopback_and_too_many_paths(self):
         for name in ("loopback+lte-good", "+".join(["lte-good"] * 9)):
