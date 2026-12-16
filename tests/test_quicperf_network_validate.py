@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import importlib.util
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -190,12 +191,28 @@ rtt min/avg/max/mdev = 30.100/45.250/80.500/9.125 ms
         found = [line.split()[0] for line in self.mod.benchmark_process_lines(ps_output, 105)]
         self.assertEqual(found, ["100", "101", "102", "103"])
 
+    def test_path_traffic_must_cross_its_own_router_only(self):
+        before = [{"downlink": 0, "uplink": 0}, {"downlink": 5, "uplink": 5}]
+        self.assertEqual(self.mod.path_traffic_reasons(0, before, [{"downlink": 1000, "uplink": 800}, {"downlink": 7, "uplink": 5}]), [])
+        self.assertEqual(self.mod.path_traffic_reasons(0, before, [{"downlink": 0, "uplink": 800}, {"downlink": 1005, "uplink": 5}]),
+                         ["downlink_missed_own_router"])
+        self.assertEqual(self.mod.path_traffic_reasons(0, before, [{"downlink": 1000, "uplink": 800}, {"downlink": 5, "uplink": 405}]),
+                         ["uplink_crossed_other_router"])
+
     def test_each_path_is_probed_from_its_own_address_through_its_own_router(self):
         mod = self.mod
         profile = mod.network_path.profile_by_name("lte-good+5g-sub6-good")
         names = mod.network_path.namespace_names(profile, "unit")
         state = {**names, "kind": "namespace"}
         probes = []
+        client_of_router = {path["router_ns"]: path["client_address"] for path in names["paths"]}
+
+        # A router counts the probes sent from or to its path's client address.
+        def packets(router_ns):
+            client = client_of_router[router_ns]
+            count = sum(client in (kwargs.get("source"), kwargs.get("sender_addr"), kwargs.get("receiver_addr"))
+                        for _, kwargs in probes)
+            return {"downlink": count, "uplink": count}
 
         def probe(kind):
             def run(**kwargs):
@@ -214,6 +231,8 @@ rtt min/avg/max/mdev = 30.100/45.250/80.500/9.125 ms
                     mock.patch.object(mod, "cleanup_profile") as cleanup, \
                     mock.patch.object(mod.network_path, "snapshot_state"), \
                     mock.patch.object(mod, "collect_qdisc_state", side_effect=lambda router_ns: {"router": router_ns}), \
+                    mock.patch.object(mod, "router_packets", side_effect=packets), \
+                    mock.patch.object(mod, "run", return_value=subprocess.CompletedProcess([], 2, "", "unreachable")), \
                     mock.patch.object(mod, "run_ping_probe", side_effect=probe("ping")), \
                     mock.patch.object(mod, "run_tcp_probe", side_effect=probe("tcp")), \
                     mock.patch.object(mod, "run_udp_probe", side_effect=probe("udp")):
@@ -223,6 +242,13 @@ rtt min/avg/max/mdev = 30.100/45.250/80.500/9.125 ms
         self.assertEqual([result["profile"] for result in results],
                          ["lte-good+5g-sub6-good[0]", "lte-good+5g-sub6-good[1]"])
         self.assertEqual(len(probes), 10)
+        for result in results:
+            self.assertFalse([reason for reason in result["reasons"] if "router" in reason or "unbound" in reason])
+        # Static paths are judged by their static values, on their own ports.
+        lte = mod.network_path.profile_by_name("lte-good")
+        self.assertEqual(results[0]["expectations"]["rtt_ms"], mod.network_path.rtt_us(lte) / 1000.0)
+        ports = [{kwargs["port"] for kind, kwargs in path_probes if kind != "ping"} for path_probes in (probes[:5], probes[5:])]
+        self.assertFalse(ports[0] & ports[1])
         server = names["server_address"]
         for path, path_probes in zip(names["paths"], (probes[:5], probes[5:])):
             client = path["client_address"]

@@ -599,6 +599,24 @@ def collect_qdisc_state(router_ns: str | None) -> dict[str, Any]:
     }
 
 
+def router_packets(router_ns: str) -> dict[str, int]:
+    qdiscs = collect_qdisc_state(router_ns)
+    return {direction: int(qdisc_netem_observed(qdiscs.get(direction, [])).get("packets", 0)) for direction in ("downlink", "uplink")}
+
+
+# Path i's probes must cross router i in both directions and leave the other
+# routers nearly idle: the kernel may still send a few packets of its own there.
+def path_traffic_reasons(index: int, before: list[dict[str, int]], after: list[dict[str, int]]) -> list[str]:
+    reasons = []
+    for direction in ("downlink", "uplink"):
+        grown = [late[direction] - early[direction] for early, late in zip(before, after)]
+        if grown[index] <= 0:
+            reasons.append(f"{direction}_missed_own_router")
+        elif any(count * 100 > grown[index] for other, count in enumerate(grown) if other != index):
+            reasons.append(f"{direction}_crossed_other_router")
+    return reasons
+
+
 def qdisc_netem_observed(entries: list[dict[str, Any]]) -> dict[str, Any]:
     netem = next((entry for entry in entries if entry.get("kind") == "netem"), None)
     if not netem:
@@ -883,12 +901,15 @@ def classify_profile(
 # Path i runs from client address i through router i to the one server address.
 def path_endpoints(state: dict[str, Any], index: int) -> dict[str, str | None]:
     if state["kind"] == "loopback":
-        return {"client_ns": None, "server_ns": None, "router_ns": None, "client_address": "::1", "server_address": "::1"}
+        return {"client_ns": None, "server_ns": None, "router_ns": None, "client_address": "::1", "server_address": "::1",
+                "index": 0, "routers": []}
     path = state["paths"][index]
     return {
         "client_ns": state["client_ns"],
         "server_ns": state["server_ns"],
         "router_ns": path["router_ns"],
+        "index": index,
+        "routers": [each["router_ns"] for each in state["paths"]],
         "client_address": path["client_address"],
         "server_address": state["server_address"],
     }
@@ -1047,10 +1068,14 @@ def validate_profile(profile_name: str, args: argparse.Namespace, run_id: str, b
         network_path.snapshot_state(state, profile_dir / "snapshot.txt")
         # One path at a time, each with the checks of a single-path profile.
         for index, path_profile in enumerate(paths):
+            # A static path is shaped by the profile's own values only.
+            if args.no_variation:
+                path_profile = {key: value for key, value in path_profile.items() if key != "trace"}
             label = profile_name if len(paths) == 1 else f"{profile_name}[{index}]"
             path_dir = profile_dir if len(paths) == 1 else profile_dir / f"path{index}"
             path_dir.mkdir(parents=True, exist_ok=True)
-            results.append(validate_path(label, path_profile, path_endpoints(state, index), args, base_port, path_dir))
+            path_port = base_port + index * 10 * args.samples
+            results.append(validate_path(label, path_profile, path_endpoints(state, index), args, path_port, path_dir))
         network_path.snapshot_state(state, profile_dir / "snapshot-after.txt")
     finally:
         if state is not None:
@@ -1088,6 +1113,8 @@ def validate_path(
     client_addr = str(endpoints["client_address"])
     server_addr = str(endpoints["server_address"])
 
+    routers = endpoints["routers"]
+    packets_before = [router_packets(router_ns) for router_ns in routers]
     qdisc_before = collect_qdisc_state(endpoints["router_ns"])
     profile_dir.joinpath("qdisc-before.json").write_text(json.dumps(qdisc_before, indent=2, sort_keys=True), encoding="utf-8")
     qdisc_before_validation = validate_qdisc_snapshot(profile, qdisc_before)
@@ -1163,6 +1190,7 @@ def validate_path(
                 artifact_dir=profile_dir,
             )
         )
+    packets_after = [router_packets(router_ns) for router_ns in routers]
     qdisc_after = collect_qdisc_state(endpoints["router_ns"])
     profile_dir.joinpath("qdisc-after.json").write_text(json.dumps(qdisc_after, indent=2, sort_keys=True), encoding="utf-8")
     qdisc_after_validation = validate_qdisc_snapshot(profile, qdisc_after)
@@ -1173,6 +1201,16 @@ def validate_path(
     status, reasons = classify_profile(
         profile, expectations, qdisc_before_validation, qdisc_after_validation, ping, tcp_down, tcp_up, udp_down, udp_up
     )
+    path_failures = []
+    if routers:
+        path_failures = path_traffic_reasons(int(endpoints["index"]), packets_before, packets_after)
+        # The client has no default route: a socket bound to no path address must not reach the server.
+        unbound = run([*ns_prefix(client_ns), "ping", "-6", "-c", "1", "-W", "1", server_addr], timeout=10)
+        profile_dir.joinpath("unbound-ping.txt").write_text(unbound.stdout + unbound.stderr, encoding="utf-8")
+        if unbound.returncode == 0:
+            path_failures.append("unbound_client_reaches_server")
+    if path_failures:
+        status, reasons = "fail", path_failures + reasons
     result = {
         "profile": label,
         "status": status,
@@ -1187,6 +1225,8 @@ def validate_path(
             "udp_uplink_payload_bytes": udp_up_payload,
             "ping_interval": ping_interval,
         },
+        "router_packets_before": packets_before,
+        "router_packets_after": packets_after,
         "qdisc_before": qdisc_before_validation or {},
         "qdisc_after": qdisc_after_validation or {},
         "ping": ping.data if ping else {},
@@ -1368,7 +1408,7 @@ def main() -> int:
     for index, profile in enumerate(profiles):
         run_id = f"validate-{profile}-{int(time.time())}-{os.getpid()}-{index}"
         print(f"quicperf_network_validation_profile profile={profile} status=started", flush=True)
-        for result in validate_profile(profile, args, run_id, args.base_port + index * 100):
+        for result in validate_profile(profile, args, run_id, args.base_port + index * 10 * args.samples * network_path.MAX_PATHS):
             results.append(result)
             print(
                 f"quicperf_network_validation_profile profile={result['profile']} status={result['status']} reasons={','.join(result['reasons'])}",
