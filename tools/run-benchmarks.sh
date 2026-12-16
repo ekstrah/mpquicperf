@@ -311,9 +311,10 @@ for path_profile in $path_profiles; do
     echo "quicperf_run_result path_profile=$path_profile status=invalid_path_profile"
     exit 2
   fi
-  # An A+B profile shapes one path per part.
+  # A shaped profile gives one path per part, so several paths on one part
+  # would share its router and queue. Only loopback runs any number of paths.
   IFS=+ read -ra path_parts <<<"$path_profile"
-  if (( ${#path_parts[@]} > 1 && ${#path_parts[@]} != paths )); then
+  if [[ "$path_profile" != loopback ]] && (( ${#path_parts[@]} != paths )); then
     echo "quicperf_run_result path_profile=$path_profile status=invalid_path_profile reason=needs_QUICPERF_PATHS_${#path_parts[@]}"
     exit 2
   fi

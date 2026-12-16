@@ -71,7 +71,11 @@ instead of deleting it.
   client's `QUICPERF_LOCAL_ADDRESS` and the server's `QUICPERF_REMOTE_ADDRESS`
   take one address or one per path, and other counts stop the run.
   Picoquic's BDP seed is refused with more than one path, because it would
-  give path 0 the window of all paths (`3d996ab`).
+  give path 0 the window of all paths (`3d996ab`). The runner refuses a shaped
+  profile unless `QUICPERF_PATHS` equals its number of parts, so two paths
+  never share one router; only loopback runs any number of paths. A shared
+  bottleneck, RFC 6356's second goal, would be its own named setup
+  (2026-12-16).
 - **Named references for shaped-path results.** No IETF document defines a
   multipath QUIC benchmark, so the methodology is the fork's own. A multipath
   row is judged against the best single path, the first goal of RFC 6356,

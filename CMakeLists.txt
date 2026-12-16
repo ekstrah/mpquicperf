@@ -284,11 +284,26 @@ if(BUILD_TESTING)
         ENVIRONMENT "QUICPERF_PATHS=2;${QUICPERF_ADDRESS_SETTING}"
         PASS_REGULAR_EXPRESSION "the client needs 1 or QUICPERF_PATHS addresses and the server 1, not ${QUICPERF_ADDRESS_COUNTS}")
     endforeach()
+    foreach(QUICPERF_ADDRESS_CASE IN ITEMS "first|,::1" "middle|::1,,::1" "last|::1,")
+      string(REPLACE "|" ";" QUICPERF_ADDRESS_CASE "${QUICPERF_ADDRESS_CASE}")
+      list(GET QUICPERF_ADDRESS_CASE 0 QUICPERF_ADDRESS_NAME)
+      list(GET QUICPERF_ADDRESS_CASE 1 QUICPERF_ADDRESS_LIST)
+      add_test(NAME multipath_address_empty_${QUICPERF_ADDRESS_NAME} COMMAND picoperf client syscall loopback download
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+      set_tests_properties(multipath_address_empty_${QUICPERF_ADDRESS_NAME} PROPERTIES TIMEOUT 10
+        ENVIRONMENT "QUICPERF_PATHS=2;QUICPERF_LOCAL_ADDRESS=${QUICPERF_ADDRESS_LIST}"
+        PASS_REGULAR_EXPRESSION "invalid local IPv6 address")
+    endforeach()
     add_test(NAME multipath_profile_needs_paths COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/run-benchmarks.sh
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(multipath_profile_needs_paths PROPERTIES TIMEOUT 30
       ENVIRONMENT "QUICPERF_PATHS=1;QUICPERF_PATH_PROFILES=lte-good+5g-sub6-good;QUICPERF_BINARIES=picoperf;QUICPERF_SCENARIOS=download;QUICPERF_NETWORKS=syscall;QUICPERF_OUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/multipath_profile_needs_paths"
       PASS_REGULAR_EXPRESSION "status=invalid_path_profile reason=needs_QUICPERF_PATHS_2")
+    add_test(NAME multipath_shaped_profile_needs_one_path COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/run-benchmarks.sh
+      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(multipath_shaped_profile_needs_one_path PROPERTIES TIMEOUT 30
+      ENVIRONMENT "QUICPERF_PATHS=2;QUICPERF_PATH_PROFILES=lte-good;QUICPERF_BINARIES=picoperf;QUICPERF_SCENARIOS=download;QUICPERF_NETWORKS=syscall;QUICPERF_OUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/multipath_shaped_profile_needs_one_path"
+      PASS_REGULAR_EXPRESSION "status=invalid_path_profile reason=needs_QUICPERF_PATHS_1")
     add_test(NAME multipath_bdp_seed_picoperf COMMAND picoperf server syscall loopback download
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(multipath_bdp_seed_picoperf PROPERTIES TIMEOUT 10
