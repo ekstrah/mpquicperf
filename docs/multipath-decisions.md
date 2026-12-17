@@ -150,3 +150,19 @@ instead of deleting it.
 - **picoquic DATAGRAM with two client threads** delivers about 3% of what it
   sends at about 70k DATAGRAMs/s, against 71% at 1.08 M/s with one thread, on
   one path. It predates this batch (`708bdd4`) and is not explained yet.
+- **Deferred findings of the Phase 5 setup review** (2026-12-16):
+  - The BDP window of an `A+B` profile is the sum of the path rates times the
+    largest round trip. It overstates paths with very different round trips
+    (`dc-fabric-1ms+lte-congested` reaches the 512 MiB cap); the right sum
+    of each path's rate times its round trip needs per-path values in the
+    binaries. For the first pair, `lte-good+5g-sub6-good`, the window is
+    20.3 MB against 11.8 MB from per-path values; XQUIC's 16 MiB cap is also
+    above 11.8 MB, so no library is limited by its window.
+  - The settle gap and the window use the static round trip, not a trace's
+    peak; this matters only for varying paths.
+  - Kept as is: the idle-host gate blocks on any word of a command line that
+    names a benchmark program, such as `/tmp/picoperf`. A false alarm stops
+    the run and lists the process; a missed benchmark would bias a result.
+  - To check on the first root run: the 1% margin for other routers'
+    packets in the validator, and whether a varying path's `tc qdisc replace`
+    resets the counters.
