@@ -59,9 +59,8 @@ No adapter negotiates multipath yet, so every binary still runs single-path. The
 drafts differ on the wire; see [docs/multipath-support.md](docs/multipath-support.md).
 The other eight stacks of upstream quicperf have no multipath and were removed.
 
-`noqperf` builds noq from the quicperf-maintained branch
-`victorstewart/noq:quicperf-c-abi`, which carries changes upstream noq has not
-yet absorbed; the C ABI itself is in `rust-packet-ffi/`.
+`noqperf` builds unmodified upstream noq (`n0-computer/noq`) at the commit
+pinned in `rust-packet-ffi/Cargo.toml`; the C ABI is in `rust-packet-ffi/`.
 `tcpperf` is a TCP+TLS sidecar, not part of the QUIC comparison.
 
 ## Build

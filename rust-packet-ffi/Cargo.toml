@@ -11,6 +11,6 @@ crate-type = ["staticlib"]
 
 [dependencies]
 bytes = "1"
-noq-proto = { git = "https://github.com/victorstewart/noq.git", branch = "quicperf-c-abi", package = "noq-proto", default-features = false, features = ["rustls-ring", "bloom"] }
+noq-proto = { git = "https://github.com/n0-computer/noq.git", rev = "e8516f8ce597bc815a9de8d72c74328eb9130da6", package = "noq-proto", default-features = false, features = ["rustls-ring", "bloom"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
 rustls-pemfile = "2"

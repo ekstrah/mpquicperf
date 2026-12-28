@@ -52,8 +52,9 @@ patch or build-flag change in a DepoFile also bumps its `VERSION`.
 `CMakeLists.txt` hardcodes the picoquic pin in an include path, so a picoquic
 bump changes it too.
 
-noq is built from `victorstewart/noq:quicperf-c-abi`; refresh that branch
-against upstream before changing its pin. Keep required third-party patches in
+noq is built from upstream `n0-computer/noq` at the commit in
+`rust-packet-ffi/Cargo.toml`; a noq bump changes that `rev` and `Cargo.lock`
+together. Keep required third-party patches in
 DepoFiles and apply them at build time; never push them upstream without
 separate authorization. Verify each refreshed C ABI or source package through
 this repository, not only its upstream build.

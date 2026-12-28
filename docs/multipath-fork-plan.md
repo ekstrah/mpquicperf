@@ -83,7 +83,7 @@ library.
   connection each, a seccomp guard against hidden helper threads. Results are
   `quicperf_result key=value` lines on stdout.
 - Dependencies are pinned in `depofiles/*.DepoFile` and built by `depos` 0.5.3.
-  Rust libraries come from `victorstewart/*:quicperf-c-abi` fork branches;
+  noq comes from upstream `n0-computer/noq`;
   quic-zig from a fork commit; XQUIC carries a build-time patch.
 - picoquic is pinned to unmodified upstream `private-octopus/picoquic` at
   `2b1e14d`. The adapter and `perf.picoquic_seed.c` include

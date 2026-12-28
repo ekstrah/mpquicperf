@@ -125,8 +125,12 @@ instead of deleting it.
   single-path experiment from the original project (2026-12-13, `e599636`).
 - **No GitHub workflow.** Checks run locally (2026-12-13).
 - **Review prompts stay untracked** in `docs/reviews/`.
-- **The four libraries follow their newest upstream commit** (2026-12-28),
-  because a benchmark on old pins misrepresents them. XQUIC moves from 1.9.2
+- **The libraries follow their newest upstream commit** (2026-12-28),
+  because a benchmark on old pins misrepresents them. noq now comes from
+  upstream `n0-computer/noq`: the fork branch held no change of its own.
+  TQUIC stays at `50f5a55`, a branch with DATAGRAM support that TQUIC never
+  merged; its main line has four later commits, none about performance, and
+  no DATAGRAM interface. XQUIC moves from 1.9.2
   to `main` at `bce8210` although every version from 1.9.5 closes a connection
   with error 0x7 when 8192 received STREAM frames of one stream are unread,
   inside the 16 MiB window it advertises. On loopback with a 4 MiB

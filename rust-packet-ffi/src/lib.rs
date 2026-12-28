@@ -948,7 +948,7 @@ macro_rules! proto_engine {
                                         state.connected = true;
                                         had_progress = true;
                                     }
-                                    proto::Event::Path(proto::PathEvent::Established { id })
+                                    proto::Event::Path(proto::PathEvent::Established { id, .. })
                                         if id != proto::PathId::ZERO =>
                                     {
                                         state.extra_paths.insert(id);
