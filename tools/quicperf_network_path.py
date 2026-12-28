@@ -363,8 +363,8 @@ def interface_mac(names: dict[str, Any], path: int, end: int) -> str:
 
 
 # Each path is client <-> its own router <-> server, shaped in the router in
-# both directions. The client sends from address i through router i; it has no
-# default route, so a socket bound to no path address cannot reach the server.
+# both directions. The client sends from address i through router i. A socket
+# bound to no address takes path 0: Linux applies the first source rule to it.
 # The server address sits on lo, and each client prefix routes back through its
 # router.
 def setup_commands(profile: dict[str, Any], names: dict[str, Any]) -> list[list[str]]:

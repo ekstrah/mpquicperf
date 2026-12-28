@@ -43,8 +43,8 @@ single-path profile: each path's probes are bound to its client address, its
 qdiscs are read from its own router, its results are reported as `A+B[i]`, and
 its files are in `path<i>/`. A shaped path fails unless its probes raised its
 own router's netem packet counters in both directions and every other router's
-by less than 1% of that; it also fails if a ping from the client namespace with
-no source address reaches the server (`unbound-ping.txt`). With
+by less than 1% of that. A client socket bound to no address uses path 0, so
+a benchmark client binds each path's address. With
 `--no-variation` the path is judged by the profile's static values, not its
 trace. Each path probes on its own ports.
 

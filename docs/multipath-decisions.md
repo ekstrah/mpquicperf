@@ -76,6 +76,13 @@ instead of deleting it.
   never share one router; only loopback runs any number of paths. A shared
   bottleneck, RFC 6356's second goal, would be its own named setup
   (2026-12-16).
+- **A client socket bound to no address uses path 0** (2026-12-29). The first
+  root validation of `lte-good+5g-sub6-good` showed it: Linux applies the first
+  source rule to such a socket and gives it that rule's address, although the
+  client has no default route. The validator's check that such a ping fails
+  is removed. Each path's probes raising only its own router's packet
+  counters stays as the proof that the paths are separate; in that run path 0
+  moved its router by about 16,000 packets and the other by 3.
 - **Named references for shaped-path results.** No IETF document defines a
   multipath QUIC benchmark, so the methodology is the fork's own. A multipath
   row is judged against the best single path, the first goal of RFC 6356,

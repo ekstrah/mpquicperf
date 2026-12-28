@@ -1204,11 +1204,6 @@ def validate_path(
     path_failures = []
     if routers:
         path_failures = path_traffic_reasons(int(endpoints["index"]), packets_before, packets_after)
-        # The client has no default route: a socket bound to no path address must not reach the server.
-        unbound = run([*ns_prefix(client_ns), "ping", "-6", "-c", "1", "-W", "1", server_addr], timeout=10)
-        profile_dir.joinpath("unbound-ping.txt").write_text(unbound.stdout + unbound.stderr, encoding="utf-8")
-        if unbound.returncode == 0:
-            path_failures.append("unbound_client_reaches_server")
     if path_failures:
         status, reasons = "fail", path_failures + reasons
     result = {

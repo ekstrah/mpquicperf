@@ -243,7 +243,7 @@ rtt min/avg/max/mdev = 30.100/45.250/80.500/9.125 ms
                          ["lte-good+5g-sub6-good[0]", "lte-good+5g-sub6-good[1]"])
         self.assertEqual(len(probes), 10)
         for result in results:
-            self.assertFalse([reason for reason in result["reasons"] if "router" in reason or "unbound" in reason])
+            self.assertFalse([reason for reason in result["reasons"] if "router" in reason])
         # Static paths are judged by their static values, on their own ports.
         lte = mod.network_path.profile_by_name("lte-good")
         self.assertEqual(results[0]["expectations"]["rtt_ms"], mod.network_path.rtt_us(lte) / 1000.0)
