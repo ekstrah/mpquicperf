@@ -1,8 +1,8 @@
 NAME picotls
-VERSION master-7c32032
+VERSION master-e446233
 SYSTEM_LIBS ALLOW
 DEPENDS openssl VERSION 4.0.0
-SOURCE GIT https://github.com/h2o/picotls.git 7c32032f91449d695b24b82955f20d04d47e6cff
+SOURCE GIT https://github.com/h2o/picotls.git e446233b4100ebcdec60901c05bfb7f4cd369c5d
 GIT_SUBMODULES RECURSIVE
 BUILD_SYSTEM CMAKE
 CMAKE_ARG "-DCMAKE_PREFIX_PATH=${dep:openssl}"

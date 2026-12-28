@@ -86,10 +86,10 @@ library.
   noq comes from upstream `n0-computer/noq`;
   quic-zig from a fork commit; XQUIC carries a build-time patch.
 - picoquic is pinned to unmodified upstream `private-octopus/picoquic` at
-  `2b1e14d`. The adapter and `perf.picoquic_seed.c` include
+  `88da9a4`. The adapter and `perf.picoquic_seed.c` include
   `picoquic_internal.h` and touch `cnx->path[0]` directly. `CMakeLists.txt`
   hardcodes the pin in an include path
-  (`.depos/.root/downloads/picoquic/release/master-2b1e14d/src/picoquic`), so a
+  (`.depos/.root/downloads/picoquic/release/master-88da9a4/src/picoquic`), so a
   picoquic bump must change `CMakeLists.txt` as well as the DepoFile.
 - Tooling: `tools/run-benchmarks.sh` runs rows; the publication flow is
   `tools/run-saturation-scout.py` then `tools/run-fixed-publication-suite.py`;

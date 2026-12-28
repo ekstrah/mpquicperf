@@ -2194,8 +2194,8 @@ private:
     transportParams.initial_max_stream_data_bidi_remote = benchmarkStreamWindow;
     transportParams.initial_max_stream_data_uni = benchmarkStreamWindow;
     transportParams.initial_max_data = benchmarkConnectionWindow;
-    transportParams.initial_max_stream_id_bidir = benchmarkMaxBidiStreams;
-    transportParams.initial_max_stream_id_unidir = benchmarkMaxUniStreams;
+    transportParams.initial_max_streams_bidi = benchmarkMaxBidiStreams;
+    transportParams.initial_max_streams_uni = benchmarkMaxUniStreams;
     transportParams.max_idle_timeout = benchmarkIdleTimeoutMs;
     transportParams.max_packet_size = benchmarkUdpPayloadSize;
     transportParams.max_datagram_frame_size = benchmarkUdpPayloadSize;
