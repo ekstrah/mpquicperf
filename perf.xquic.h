@@ -50,6 +50,7 @@ private:
   xqc_usec_t nextWakeUs = 1000;
   bool connected = false;
   bool closed = false;
+  int closeError = 0;
   bool importedResumption = false;
   bool importedZeroRtt = false;
   bool resumedObserved = false;
@@ -1831,6 +1832,7 @@ private:
       if constexpr (mode & Mode::client)
       {
         self->closed = true;
+        self->closeError = xqc_conn_get_errno(connection);
         self->stream = nullptr;
       }
     }
@@ -3556,6 +3558,14 @@ private:
       dumpSimpleStallTrace(timeNowUs());
       dumpGenericStallTrace(timeNowUs());
       dumpDatagramStallTrace(timeNowUs());
+      if constexpr (mode & Mode::client)
+      {
+        if (closed && closeError != 0 && !perfComplete())
+        {
+          fprintf(stderr, "xquic: connection closed with error %d before the run completed\n", closeError);
+          abort();
+        }
+      }
     } while (!perfComplete() && (count == 0 || --count > 0));
   }
 
