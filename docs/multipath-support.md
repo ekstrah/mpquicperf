@@ -12,7 +12,7 @@ public header or crate API for each hit.
 |---|---|---|---|---|---|---|
 | picoquic | `2b1e14d` (2026-05-15) | draft-ietf-quic-multipath-20 (per `picoquic.h`), TP `initial_max_path_id` = `0x3e` | `picoquic_set_default_multipath_option` | `picoquic_probe_new_path_ex` | `picoquic_get_path_quality`, `picoquic_get_path_addr` | built-in only |
 | noq | `e2130ab` (`victorstewart/noq:quicperf-c-abi`) | draft-ietf-quic-multipath-21 (latest draft cited in source), TP `initial_max_path_id` = `0x3e` | `TransportConfig::max_concurrent_multipath_paths` | `Connection::open_path` / `open_path_ensure` | `Connection::path_stats` | built-in only |
-| XQUIC | `1.9.2` + quicperf patch | draft-ietf-quic-multipath-10, TP `0x0f739bbc1b666d09` | `enable_multipath` in connection settings | `xqc_conn_create_path` | `xqc_conn_get_stats` → `paths_info[]` (max 8 paths) | `xqc_minrtt_scheduler_cb`, `xqc_backup_scheduler_cb`, `xqc_backup_fec_scheduler_cb`, or custom |
+| XQUIC | `main` at `bce8210` (after 1.9.9) + quicperf patch | draft-ietf-quic-multipath-10, TP `0x0f739bbc1b666d09` | `enable_multipath` in connection settings | `xqc_conn_create_path` | `xqc_conn_get_stats` → `paths_info[]` (max 8 paths) | `xqc_minrtt_scheduler_cb`, `xqc_backup_scheduler_cb`, `xqc_backup_fec_scheduler_cb`, or custom |
 | TQUIC | `50f5a55` | draft-ietf-quic-multipath-05, TP `enable_multipath` = `0x0f739bbc1b666d05` | `quic_config_enable_multipath` | `quic_conn_add_path` | `quic_conn_paths`, `quic_conn_path_stats` | min-RTT, redundant, round-robin (`quic_config_set_multipath_algorithm`) |
 
 All four expose the path API to the adapter. noq is reached through this

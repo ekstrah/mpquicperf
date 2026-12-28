@@ -1,8 +1,8 @@
 NAME xquic
-VERSION 1.9.2-quicperf2
+VERSION main-bce8210-quicperf1
 SYSTEM_LIBS ALLOW
 DEPENDS boringssl VERSION main-beddb58-pic
-SOURCE GIT https://github.com/alibaba/xquic.git 64b8df3ac3f64111eb9e00be1a952ba5b07144bb
+SOURCE GIT https://github.com/alibaba/xquic.git bce821021d154a7ddab721cde3f2ae5e27f5b1ac
 BUILD_SYSTEM CMAKE
 CMAKE_DEFINE SSL_TYPE=boringssl
 CMAKE_DEFINE SSL_INC_PATH=${dep:boringssl}/include

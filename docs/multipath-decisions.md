@@ -125,6 +125,13 @@ instead of deleting it.
   single-path experiment from the original project (2026-12-13, `e599636`).
 - **No GitHub workflow.** Checks run locally (2026-12-13).
 - **Review prompts stay untracked** in `docs/reviews/`.
+- **The four libraries follow their newest upstream commit** (2026-12-28),
+  because a benchmark on old pins misrepresents them. XQUIC moves from 1.9.2
+  to `main` at `bce8210` although every version from 1.9.5 closes a connection
+  with error 0x7 when 8192 received STREAM frames of one stream are unread,
+  inside the 16 MiB window it advertises. On loopback with a 4 MiB
+  `net.core.rmem_max`, 7 of 14 two-path downloads stopped that way and 4 of 4
+  one-path downloads finished; such a row fails and is never repaired.
 
 ## Open
 
