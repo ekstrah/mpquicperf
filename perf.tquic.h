@@ -2672,6 +2672,25 @@ public:
   {
     if constexpr (mode & Mode::client)
     {
+      if (!benchmarkScenarioIsGenericStreamWorkload(benchmarkScenario) &&
+          benchmarkScenario != BenchmarkScenario::datagram &&
+          !durationModeActive() &&
+          !benchmarkIsUpload())
+      {
+        // The server finishes a download when its stream is acknowledged or
+        // the connection closes. A client that exits while its last ACK is
+        // still delayed gives it neither, so close the connection first.
+        if (conn != nullptr && !closed)
+        {
+          quic_conn_close(conn, true, 0, nullptr, 0);
+          const uint64_t closeDeadlineUs = timeNowUs() + 1'000'000;
+          while (!closed && timeNowUs() < closeDeadlineUs)
+          {
+            advance(1);
+          }
+        }
+        return;
+      }
       if (!benchmarkScenarioIsGenericStreamWorkload(benchmarkScenario) || !genericStarted)
       {
         return;
