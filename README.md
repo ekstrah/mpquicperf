@@ -55,13 +55,55 @@ this fork:
 | `xquicperf` | XQUIC | draft-ietf-quic-multipath-10 | Native adapter |
 | `tquicperf` | TQUIC | draft-ietf-quic-multipath-05 | Native adapter |
 
-No adapter negotiates multipath yet, so every binary still runs single-path. The
-drafts differ on the wire; see [docs/multipath-support.md](docs/multipath-support.md).
+All four adapters run multipath with `QUICPERF_PATHS`. The drafts differ on the
+wire; see [docs/multipath-support.md](docs/multipath-support.md).
 The other eight stacks of upstream quicperf have no multipath and were removed.
 
 `noqperf` builds unmodified upstream noq (`n0-computer/noq`) at the commit
 pinned in `rust-packet-ffi/Cargo.toml`; the C ABI is in `rust-packet-ffi/`.
 `tcpperf` is a TCP+TLS sidecar, not part of the QUIC comparison.
+
+## Congestion Control And Schedulers
+
+What each library offers at its pinned version, read from its source. "Used"
+is what the adapter selects; `QUICPERF_CONGESTION_PROFILE` chooses between
+`cubic` and `bbr` in every adapter.
+
+Congestion control:
+
+| Algorithm | picoquic | noq | XQUIC | TQUIC |
+|---|---|---|---|---|
+| CUBIC (RFC 9438) | yes | yes, library default | yes, library default | yes |
+| NewReno | yes, library default | yes | build option, off here | no |
+| BBR version 1 | yes (`bbr1`) | no | yes (`bbr`) | yes (`bbr`), library default |
+| BBR version 2 | no | no | yes (`bbr2`) | no |
+| BBR version 3 | yes (`bbr`), with picoquic extensions | yes (`bbr3`) | no | yes (`bbr3`) |
+| COPA | no | no | build option, off here | yes |
+| Others | `dcubic`, `fast`, `prague`, `c4`, `bbr1L` | none | unlimited (build option, off here) | dummy |
+| Used for `cubic` | CUBIC | CUBIC | CUBIC | CUBIC |
+| Used for `bbr` | BBR version 3 with extensions | BBR version 3 | BBR version 1 | BBR version 1 |
+
+CUBIC is the only algorithm all four have. The `bbr` profile is not one
+algorithm: it runs version 3 in picoquic and noq and version 1 in XQUIC and
+TQUIC.
+
+Multipath schedulers:
+
+| Scheduler | picoquic | noq | XQUIC | TQUIC |
+|---|---|---|---|---|
+| Choice offered | none, built in | none, built in | yes | yes |
+| Lowest round-trip time first | no | no | yes (`minrtt`), default | yes (`MinRtt`), default |
+| Round robin | built in: next path with data and window | no | no | yes (`RoundRobin`), for tests |
+| Lowest path first | no | built in: fills a path until it is blocked | no | no |
+| Backup path only on failure | path status `backup` | path status `Backup` | yes (`backup`, `backup_fec`) | no |
+| Redundant on all paths | no | no | reinjection (`rap`) | yes (`Redundant`) |
+| Custom callback | no | no | yes | no |
+| Used | built in | built in | `minrtt` | `MinRtt` |
+
+No scheduler is common to all four: picoquic and noq have one each and do not
+offer a choice. Only XQUIC and TQUIC share one, lowest round-trip time first,
+and both use it here. A multipath result therefore measures a library together
+with its scheduler.
 
 ## Build
 
