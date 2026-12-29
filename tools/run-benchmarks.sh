@@ -820,6 +820,9 @@ if meta_path.exists():
 
 for path in sorted(out_dir.glob("*.client.log")):
     stem = path.name.removesuffix(".client.log")
+    # A run that failed a gate has no sample, whatever its client printed.
+    if meta_by_client_log.get(str(path), {}).get("status", "ok") != "ok":
+        continue
     binary = meta_by_client_log.get(str(path), {}).get("binary") or stem.split("-", 1)[0]
 
     for line in path.read_text(errors="replace").splitlines():
