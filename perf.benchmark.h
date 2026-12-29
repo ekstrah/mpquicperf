@@ -464,14 +464,14 @@ static inline bool benchmarkPathProfileIsLoopback(void)
   return strcmp(benchmarkPathProfile, "loopback") == 0;
 }
 
-// Loopback rows use CUBIC, and so does path-auto on the 10G/0.5 ms datacenter
-// profile. The rule is shared so that every adapter follows it.
+// Loopback rows use CUBIC, and so does the default profile, path-auto, on
+// every path: CUBIC is the only controller all four libraries have. The rule
+// is shared so that every adapter follows it.
 static inline bool benchmarkCongestionProfileUsesCubic(void)
 {
-  const bool pathAuto = strcmp(benchmarkCongestionProfile, "path-auto") == 0 ||
-                        strcmp(benchmarkCongestionProfile, "auto") == 0;
   return benchmarkPathProfileIsLoopback() ||
-         (pathAuto && strcmp(benchmarkPathProfile, "dc-fabric-10g") == 0) ||
+         strcmp(benchmarkCongestionProfile, "path-auto") == 0 ||
+         strcmp(benchmarkCongestionProfile, "auto") == 0 ||
          strcmp(benchmarkCongestionProfile, "cubic") == 0 ||
          strcmp(benchmarkCongestionProfile, "loopback-cubic") == 0 ||
          strcmp(benchmarkCongestionProfile, "none") == 0;

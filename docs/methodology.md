@@ -232,9 +232,12 @@ in `adapter_features` and `congestion_controller` columns. `picoperf` exposes
 picoquic congestion-control selection through `QUICPERF_CONGESTION_PROFILE`;
 for non-loopback targeted A/B runs, explicit values `cubic`, `dcubic`,
 `newreno`, `prague`, and `c4` are available.
-The `path-auto` profile is a benchmark policy for short-transfer WAN rows: it
-selects `cubic` on the 10G/0.5ms datacenter profile and current BBR elsewhere
-where the library exposes BBR.
+The default profile, `path-auto`, selects CUBIC on every path: CUBIC is the
+only controller all four libraries have. `QUICPERF_CONGESTION_PROFILE=bbr`
+selects each library's BBR for a separately labelled set; that is version 3
+in picoquic and noq and version 1 in XQUIC and TQUIC, so it is not one
+algorithm. Upstream quicperf selects BBR under `path-auto` except on the
+10G/0.5ms datacenter profile.
 Picoquic's BDP/cwnd seed is off by default, because only picoquic has it and a
 default must not favor one library. Upstream quicperf enables it under
 `path-auto`. `QUICPERF_PICOQUIC_BDP_SEED=1` enables the path-derived seed on

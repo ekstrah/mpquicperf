@@ -83,6 +83,15 @@ instead of deleting it.
   is removed. Each path's probes raising only its own router's packet
   counters stays as the proof that the paths are separate; in that run path 0
   moved its router by about 16,000 packets and the other by 3.
+- **Shaped rows use CUBIC by default** (2026-12-29). CUBIC (RFC 9438) is the
+  only congestion controller all four libraries have; the `bbr` profile runs
+  BBR version 3 in picoquic and noq and version 1 in XQUIC and TQUIC, so it
+  stays as a separately labelled set. The default was BBR except on
+  `dc-fabric-10g`. On `5g-sub6-good` alone with BBR, picoquic at `88da9a4`
+  reached 11.8 Mbit/s of 200, where the old pin, noq, XQUIC and TQUIC reached
+  161 to 171: its BBR leaves startup early when the delay varies by a few
+  milliseconds. Rows taken with the old default are not comparable. No
+  scheduler is common to all four, so each library keeps its own.
 - **Named references for shaped-path results.** No IETF document defines a
   multipath QUIC benchmark, so the methodology is the fork's own. A multipath
   row is judged against the best single path, the first goal of RFC 6356,
